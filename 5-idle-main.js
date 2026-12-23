@@ -18,10 +18,80 @@ const sunsetMin=t=>{const j=new Date(t.toLocaleString('en-US',{timeZone:'Asia/Je
 const dfe=new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'Asia/Jerusalem'});
 let off=0;
 const now=()=>new Date(Date.now()+off);
-const render=()=>{const t=now();const cp=fmt.formatToParts(t);clock.textContent=cp.filter(p=>p.type!=='dayPeriod').map(p=>p.value).join('').trim();const dp=cp.find(p=>p.type==='dayPeriod');if(dp){const ap=document.createElement('span');ap.className='idle-ampm';ap.textContent=dp.value;clock.append(ap)}const g=dfh.formatToParts(t).map(p=>p.type==='day'?HN(+p.value):p.value).join('');const jl=new Date(t.toLocaleString('en-US',{timeZone:'Asia/Jerusalem'}));const jt=(jl.getHours()*60+jl.getMinutes()>=sunsetMin(t))?new Date(t.getTime()+864e5):t;date.innerHTML='<span class=he>'+g+'</span> · '+dfe.format(t)+'<span class=jewish>'+jNow(jt)+'</span>'};
-const arm=()=>{setTimeout(()=>{render();arm()},60000-((Date.now()+off)%60000)+150)};
+// Fixed slots preserve alignment while only the changed digits roll.
+const design=document.createElement('style');
+design.textContent=`#idle-screen .idle-clock[data-rolling]{background:none;white-space:nowrap;transform:translateX(-.35em)}
+#idle-screen .idle-clock[data-rolling] .idle-ampm{display:inline-block;min-width:1.74em;text-align:left}
+#idle-screen .idle-clock .digit,#idle-screen .idle-clock .colon {display:inline-block;position:relative;vertical-align:baseline}
+#idle-screen .idle-clock .digit{width:.70em;text-align:center}
+#idle-screen .idle-clock .clock-ink{color:transparent;background:linear-gradient(180deg,#0b1524 8%,#2b3f57 46%,#5a7189 82%,#33465e 100%);-webkit-background-clip:text;background-clip:text}
+#idle-screen .idle-clock .baseline{display:inline-block;width:0;height:0;vertical-align:baseline;font-size:0;line-height:0}
+#idle-screen .idle-clock .reel-window{position:absolute;left:0;right:0;overflow:hidden;pointer-events:none}
+#idle-screen .idle-clock .reel-track{position:absolute;left:0;right:0}
+#idle-screen .idle-clock .reel-face{position:absolute;left:0;width:100%;height:1em;line-height:1;}
+`;
+root.append(design);
+clock.dataset.rolling='';clock.dir='ltr';clock.setAttribute('role','timer');
+const measure=document.createElement('canvas').getContext('2d');
+const slots=new Map();let lastTime=null;
+const opts={duration:420,easing:'cubic-bezier(.46,0,.54,1)',feather:3,stagger:30};
+
+function node(cls,text=''){const el=document.createElement('span');el.className=cls;el.textContent=text;return el;}
+function stopReel(slot){if(!slot.anim)return;const a=slot.anim;slot.anim=null;a.cancel();slot.layer.remove();slot.layer=null;slot.ink.style.visibility='';}
+function animateDigit(slot,old,value,delay){
+ const {el,marker,ink}=slot;
+ const css=getComputedStyle(clock);measure.font=`${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+ const metrics=[...Array(10)].map((_,i)=>measure.measureText(String(i)));
+ const extra=4, ascent=Math.ceil(Math.max(...metrics.map(x=>x.actualBoundingBoxAscent))),descent=Math.ceil(Math.max(...metrics.map(x=>x.actualBoundingBoxDescent)));
+ const baseline=marker.getBoundingClientRect().top-el.getBoundingClientRect().top;
+ const top=Math.floor(baseline-ascent)-extra,bottom=Math.ceil(baseline+descent)+extra;
+ const windowHeight=bottom-top;
+ const span=node('reel-window'),track=node('reel-track');
+ span.style.top=top+'px';span.style.height=windowHeight+'px';
+ if(opts.feather>0)span.style.maskImage=`linear-gradient(to bottom,transparent,#000 ${opts.feather}px,#000 calc(100% - ${opts.feather}px),transparent)`;
+ span.dataset.bounded='';
+ const oldFace=node('reel-face clock-ink',old),nextFace=node('reel-face clock-ink',value);
+ oldFace.style.top= -top+'px';nextFace.style.top=windowHeight-top+'px';
+ track.append(oldFace,nextFace);span.append(track);el.append(span);ink.style.visibility='hidden';
+ const a=track.animate([{transform:'translate3d(0,0,0)'},{transform:`translate3d(0,${-windowHeight}px,0)`}],{duration:opts.duration,delay,easing:opts.easing,fill:'both'});
+ slot.anim=a;slot.layer=span;
+ a.finished.then(()=>{if(slot.anim===a)stopReel(slot);}).catch(()=>{});
+}
+function drawClock(parts,time,allowRoll){
+ const hour=parts.find(p=>p.type==='hour').value,minute=parts.find(p=>p.type==='minute').value,period=parts.find(p=>p.type==='dayPeriod').value;
+ const target=[['h2',hour.length===2?hour[0]:'\u00a0'],['h1',hour.slice(-1)],['colon',':'],['m2',minute[0]],['m1',minute[1]],['period',period]];
+ const motionOff=document.hidden || reduced() || window.KioskCalendarLock?.locked;
+ const atNextMinute=allowRoll && lastTime!==null && time-lastTime===60000 && !motionOff;
+ if(motionOff || (lastTime!==null && time!==lastTime && !atNextMinute)) slots.forEach(stopReel);
+ clock.setAttribute('aria-label',`${hour}:${minute} ${period}`);
+ let cursor=clock.firstChild;const moving=[];
+ for(const[key,value] of target){
+  let slot=slots.get(key);
+  if(!slot){
+   const digit=key!=='colon'&&key!=='period';
+   const el=node(digit?'digit':key==='colon'?'colon clock-ink':'idle-ampm');
+   el.dataset.slot=key;el.setAttribute('aria-hidden','true');
+   const ink=digit?node('clock-ink'):el,marker=digit?node('baseline'):null;
+   if(digit)el.append(ink,marker);
+   slot={el,ink,marker,value:null};slots.set(key,slot);
+  }
+  if(slot.el!==cursor)clock.insertBefore(slot.el,cursor);
+  cursor=slot.el.nextSibling;
+  if(slot.value===value)continue;
+  stopReel(slot);
+  if(atNextMinute&&slot.marker&&slot.value!==null&&measure&&typeof slot.el.animate==='function')moving.push([slot,slot.value,value]);
+  slot.value=value;slot.ink.textContent=value;
+ }
+ for(const [key,slot] of slots)if(!target.some(([k])=>k===key)){stopReel(slot);slot.el.remove();slots.delete(key);}
+ moving.reverse().forEach((args,i)=>animateDigit(...args,i*opts.stagger));
+ lastTime=time;
+}
+const render=(allowRoll=false)=>{const t=now(),ms=t.getTime(),epochMinute=Math.floor(ms/60000)*60000;drawClock(fmt.formatToParts(t),epochMinute,allowRoll&&ms-epochMinute<500&&state==='idle');const g=dfh.formatToParts(t).map(p=>p.type==='day'?HN(+p.value):p.value).join('');const jl=new Date(t.toLocaleString('en-US',{timeZone:'Asia/Jerusalem'}));const jt=(jl.getHours()*60+jl.getMinutes()>=sunsetMin(t))?new Date(t.getTime()+864e5):t;date.innerHTML='<span class=he>'+g+'</span> · '+dfe.format(t)+'<span class=jewish>'+jNow(jt)+'</span>'};
+let clockTimer;
+const arm=()=>{clearTimeout(clockTimer);clockTimer=setTimeout(()=>{render(true);arm()},60000-((Date.now()+off)%60000)+15)};
 const sync=async()=>{try{const t0=Date.now();const r=await fetch('https://timeapi.io/api/Time/current/zone?timeZone=Asia/Jerusalem',{cache:'no-store'});const t1=Date.now();const j=await r.json();const srv=Date.parse(j.dateTime+(j.dstActive?'+03:00':'+02:00'));if(!isNaN(srv)){off=srv+(t1-t0)/2-t1;if(off>900000||off<-900000)off=0;return}}catch(e){}try{const t0=Date.now();const r=await fetch('./50-reload-signal.json',{cache:'no-store'});const hd=r.headers.get('Date');if(hd){const srv=Date.parse(hd);if(!isNaN(srv)){const t1=Date.now();off=srv+(t1-t0)/2-t1;if(off>900000||off<-900000)off=0}}}catch(e){}};
-render();arm();sync().then(render);
+const resync=()=>sync().then(()=>{render();arm()});
+render();arm();resync();
 {const scr0=root.querySelector('#idle-screen');
 const blobs=[].slice.call(root.querySelectorAll('.mesh-blob,.light-orb'));
 if(scr0&&blobs.length){
@@ -72,7 +142,7 @@ s.scl=1+.05*Math.sin(t*s.br+s.bp);
 if(s.cx<-s.r-60||s.cx>W+s.r+60||s.cy<-s.r-60||s.cy>H+s.r+60){spawn(s,false);continue}
 apply(s)}}
 requestAnimationFrame(tick)};
-requestAnimationFrame(tick);try{window.__idleMesh='drift4-20261118'}catch(e){}}}setInterval(()=>sync().then(render),600000);addEventListener('online',()=>sync().then(render));document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync().then(render)})}screen.onclick=()=>{if(state!=='idle')return;state='transition';coverActiveBackground(false);clean();screen.style.opacity='0';setTimeout(()=>{screen.style.pointerEvents='none';state='active';last=Date.now()},reduced()?0:850)};
+requestAnimationFrame(tick);try{window.__idleMesh='drift4-20261118'}catch(e){}}}setInterval(resync,600000);addEventListener('online',resync);document.addEventListener('visibilitychange',()=>{render();arm();if(!document.hidden)resync()})}screen.onclick=()=>{if(state!=='idle')return;state='transition';coverActiveBackground(false);clean();screen.style.opacity='0';setTimeout(()=>{screen.style.pointerEvents='none';state='active';last=Date.now()},reduced()?0:850)};
 root.querySelector('#continue').onclick=resume;warn.addEventListener('cancel',e=>{e.preventDefault();resume()});
 addEventListener('kiosk-calendar-lock',e=>{warn.close();last=Date.now();deadline=0;if(state==='warning')state='active';for(const a of root.getAnimations?.({subtree:true})||[]){if(e.detail.locked)a.pause();else a.play()}});
 setInterval(()=>{if(window.KioskCalendarLock?.locked){warn.close();last=Date.now();return}if(admin()){if(state==='warning')resume();last=Date.now();return}if(document.hidden){last=Date.now();return}const now=Date.now();if(state==='active'&&now-last>=30000){state='warning';deadline=now+15000;count.textContent='15';warn.showModal();root.querySelector('#continue').focus()}else if(state==='warning'){count.textContent=Math.max(0,Math.ceil((deadline-now)/1000));root.querySelector('.ring-progress').style.strokeDashoffset=314*(1-Math.max(0,(deadline-now)/15000));if(now>=deadline)sleep()}},200);
