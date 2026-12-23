@@ -1848,6 +1848,6 @@ html[dir=rtl] .browse-title>strong,html[dir=rtl] article .book-heading h2,html[d
 document.addEventListener('contextmenu',e=>{const t=e.target;if(t&&t.closest&&t.closest('input,textarea'))e.preventDefault()},true);
 document.addEventListener('selectionchange',()=>{const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')&&a.selectionStart!=null&&a.selectionStart!==a.selectionEnd){try{a.setSelectionRange(a.selectionEnd,a.selectionEnd)}catch(_){}}});
 </script>
-</body></html>
+<style id="req-one">.req-jump-main[hidden]{display:none!important}</style><script id="req-one-js">(function(){const top=document.querySelector('.req-jump-main'),link=document.getElementById('req-link');if(!top||!link)return;const sync=()=>{top.hidden=link.classList.contains('show')};new MutationObserver(sync).observe(link,{attributes:true,attributeFilter:['class']});sync()})();</script></body></html>
 
 
