@@ -264,9 +264,17 @@ function fieldScore(data,field,author){
  return result;
 }
 function calculate(query,doc,partial=false){
- const data=prepare(query,partial);if(!data||!doc?.title)return 0;
+ return calculatePrepared(prepare(query,partial),doc);
+}
+function calculatePrepared(data,doc){
+ if(!data||!doc?.title)return 0;
  const score=Math.max(fieldScore(data,doc.title,false),fieldScore(data,doc.author,true));
- return score>=(partial?.53:.55)?score:0;
+ return score>=(data.partial?.53:.55)?score:0;
+}
+function makeSuggester(query){
+ const full=prepare(query,false),partial=prepare(query,true);
+ if(!full&&!partial)return null;
+ return doc=>Math.max(calculatePrepared(full,doc),calculatePrepared(partial,doc)-.07,0);
 }
 function evidence(query,doc){return calculate(query,doc);}
 function suggest(query,doc){return Math.max(calculate(query,doc),calculate(query,doc,true)-.07,0);}
@@ -275,5 +283,5 @@ function unconfident(title,author){
  const weak=all.filter(t=>!t.common&&t.bare.length>=2&&t.vars.every(v=>[...v.keys].every(k=>k.length<2)));
  return weak.length?{reason:'short_or_vowel_dominant',words:weak.map(t=>t.bare)}:null;
 }
-root.KioskTransliteration={build,evidence,suggest,unconfident,version:'v3-phonemes'};
+root.KioskTransliteration={build,evidence,suggest,makeSuggester,unconfident,version:'v3-phonemes'};
 })(typeof window==='undefined'?globalThis:window);

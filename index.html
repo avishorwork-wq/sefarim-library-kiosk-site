@@ -791,8 +791,15 @@ const uR=gl.getUniformLocation(pr,'r'),uT=gl.getUniformLocation(pr,'t');
 function rs(){const d=Math.min(devicePixelRatio||1,1.5);cv.width=innerWidth*d;cv.height=innerHeight*d;gl.viewport(0,0,cv.width,cv.height)}
 addEventListener('resize',rs);rs();
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let start=performance.now();
-(function frame(now){gl.uniform2f(uR,cv.width,cv.height);gl.uniform1f(uT,(now-start)/1000);gl.drawArrays(gl.TRIANGLES,0,3);if(!reduced)requestAnimationFrame(frame)})(start);
+const start=performance.now();let covered=false,raf=0;
+function frame(now){raf=0;if(covered)return;gl.uniform2f(uR,cv.width,cv.height);gl.uniform1f(uT,(now-start)/1000);gl.drawArrays(gl.TRIANGLES,0,3);if(!reduced)raf=requestAnimationFrame(frame)}
+// The idle screen has its own opaque scene. Keep both animations during fades.
+if(!reduced)addEventListener('kiosk-idle-cover',e=>{
+ covered=e.detail===true;
+ if(covered&&raf){cancelAnimationFrame(raf);raf=0;}
+ else if(!covered&&!raf)raf=requestAnimationFrame(frame);
+});
+frame(start);
 })();
 /* On-screen keyboard: Android-style Hebrew/English touch layout. */
 (function(){
@@ -981,6 +988,7 @@ function buildIndexes(){
     if(sk.length>=3){if(!SKEL.has(sk))SKEL.set(sk,new Set());SKEL.get(sk).add(w)}
   }
   buildIdentityIndex();
+  resetAutocompleteIndex();
   for(const sk of SKEL.keys()){if(!SLEN.has(sk.length))SLEN.set(sk.length,[]);SLEN.get(sk.length).push(sk)}
 }
 
@@ -1255,52 +1263,82 @@ async function searchAsync(query,topic='',location='',limit=20,library=''){if(wi
 
 function canonicalWorkQuery(q){return String(q).replace(/^(shemirat|shmirat|shemiras|shmiras|shemirath|shmirath)\s+(shabbat|shabbos|shabbath)(?=\s|$)/i,'Shemirath Shabbath')}
 
+// Only immutable, catalog-derived inputs live here. Rebuild after catalog refresh.
+let AUTOCOMPLETE_INDEX=null;
+function resetAutocompleteIndex(){AUTOCOMPLETE_INDEX=null}
+function autocompleteIndex(){
+  if(AUTOCOMPLETE_INDEX)return AUTOCOMPLETE_INDEX;
+  const names=new Map();
+  const entry=raw=>{const text=String(raw||'').trim();let value=names.get(text);if(!value){value=[text,norm(text).trim()];names.set(text,value)}return value};
+  const groups=new Map(),libraryByRow=BOOKS.map(b=>b.library||'ENGLISH (301)');
+  const group=key=>{if(!groups.has(key))groups.set(key,[]);return groups.get(key)};
+  group('');
+  BOOKS.forEach((b,i)=>{
+    if(!kioskVisible(b))return;
+    const title=entry(identityText(b,'title'));
+    const row={i,title,author:entry(identityText(b,'author')),aliasTitle:b.title===title[0]?title:entry(b.title),aliases:Array.isArray(b.aliases)?b.aliases.map(a=>norm(a).trim()):[]};
+    group('').push(row);group(libraryByRow[i]).push(row);
+  });
+  return AUTOCOMPLETE_INDEX=groups;
+}
 function autocomplete(q,limit=8){
   q=canonicalWorkQuery(q);
-  const selectedLibrary=$('#library')?.value||'';
+  const library=$('#library')?.value||'';
   const restricted=overrideTitlesFor(q);
   if(restricted.length){
     const topic=$('#topic')?.value||'',stickers=new Set(selectedStickers().map(String));
-    const matches=restrictedBooks(restricted,b=>kioskVisible(b)&&(!selectedLibrary||(b.library||'ENGLISH (301)')===selectedLibrary)&&
+    const matches=restrictedBooks(restricted,b=>kioskVisible(b)&&(!library||(b.library||'ENGLISH (301)')===library)&&
        (!topic||String(b.topic).trim()===topic)&&(!stickers.size||stickerNumbers(b.location).some(n=>stickers.has(n))));
     return {suggestions:matches.slice(0,limit).map(b=>identityText(b,'title'))};
   }
-  const visibleCount=w=>(INV.get(w)||[]).filter(i=>!selectedLibrary||(BOOKS[i].library||'ENGLISH (301)')===selectedLibrary).length;
-  const completionVocab=[...VOCAB].filter(w=>visibleCount(w)>0);
   const qn=norm(q).trim();
   if(qn.length<2)return {suggestions:[]};
+  const rows=autocompleteIndex().get(library);
+  if(!rows)return {suggestions:[]};
   const out=[],seen=new Set(),starts=[],contains=[];
-  for(const b of BOOKS.filter(b=>kioskVisible(b)&&(!$('#library')?.value||(b.library||'ENGLISH (301)')===$('#library').value)))for(const raw of [identityText(b,'title'),identityText(b,'author')]){
-    const t=String(raw||'').trim(),tn=norm(t).trim();
+  for(const row of rows)for(const [t,tn] of [row.title,row.author]){
     if(!t||seen.has(tn))continue;
     if(tn.startsWith(qn)){starts.push(t);seen.add(tn)}
     else if(tn.includes(qn)){contains.push(t);seen.add(tn)}
   }
-  for(const b of BOOKS.filter(b=>kioskVisible(b)&&(!selectedLibrary||(b.library||'ENGLISH (301)')===selectedLibrary))){if(Array.isArray(b.aliases)&&b.aliases.some(a=>norm(a).trim().startsWith(qn))){const t=String(b.title||'').trim(),tn=norm(t).trim();if(t&&!seen.has(tn)){starts.push(t);seen.add(tn)}}}
-  // Keep literal suggestions first; rank Hebrew sound matches by confidence, not title length.
+  for(const row of rows)if(row.aliases.some(a=>a.startsWith(qn))){
+    const [t,tn]=row.aliasTitle;if(t&&!seen.has(tn)){starts.push(t);seen.add(tn)}
+  }
+  starts.sort((a,b)=>a.length-b.length);
+  // Literal prefixes always sort first. Don't score lower tiers if they can't appear.
+  if(starts.length>=limit)return {suggestions:starts.slice(0,limit)};
   const sounds=new Map();
-  BOOKS.forEach((b,i)=>{if(!kioskVisible(b)||(selectedLibrary&&(b.library||'ENGLISH (301)')!==selectedLibrary))return;
-    const score=window.KioskTransliteration?.suggest(q,TRANSLITERATED_IDENTITY[i])||0;
-    if(score){const t=String(identityText(b,'title')||'').trim(),tn=norm(t).trim();
-      if(t&&!seen.has(tn)&&score>(sounds.get(tn)?.[1]||0))sounds.set(tn,[t,score]);}});
-  starts.sort((a,b)=>a.length-b.length);contains.sort((a,b)=>a.length-b.length);
+  const transliteration=window.KioskTransliteration;
+  const scoreSound=transliteration?.makeSuggester?transliteration.makeSuggester(q):transliteration?doc=>transliteration.suggest(q,doc):null;
+  if(scoreSound)for(const {i,title:[t,tn]} of rows){
+    if(!t||seen.has(tn))continue;
+    const score=scoreSound(TRANSLITERATED_IDENTITY[i]);
+    if(score>(sounds.get(tn)?.[1]||0))sounds.set(tn,[t,score]);
+  }
+  contains.sort((a,b)=>a.length-b.length);
   const phonetic=[...sounds.values()].sort((a,b)=>b[1]-a[1]||a[0].length-b[0].length).map(x=>x[0]);
   for(const t of [...starts,...phonetic,...contains]){if(out.length>=limit)break;out.push(t);seen.add(norm(t).trim())}
   if(out.length<limit){
     const parts=qn.split(/\s+/),last=parts[parts.length-1];
     if(last.length>=2){
-      let comps=completionVocab.filter(w=>w.startsWith(last)&&w!==last).map(w=>[visibleCount(w),w]);
+      const completions=matches=>{
+        const found=[];
+        for(const w of VOCAB){
+          if(!matches(w))continue;
+          const ids=INV.get(w),count=library?ids.reduce((n,i)=>n+((BOOKS[i].library||'ENGLISH (301)')===library),0):ids.length;
+          if(count)found.push([count,w]);
+        }
+        return found;
+      };
+      let comps=completions(w=>w.startsWith(last)&&w!==last);
       if(!comps.length&&last.length>=3){
         const d=last.length<8?1:2;
-        comps=completionVocab.filter(w=>w.length>=last.length&&osa(last,w.slice(0,last.length),d)<=d).map(w=>[visibleCount(w),w]);
+        comps=completions(w=>w.length>=last.length&&osa(last,w.slice(0,last.length),d)<=d);
       }
-      if(!comps.length&&skeleton(last).length>=3){
-        const sk=skeleton(last);
-        comps=completionVocab.filter(w=>skeleton(w).startsWith(sk)).map(w=>[visibleCount(w),w]);
-      }
+      if(!comps.length){const sk=skeleton(last);if(sk.length>=3)comps=completions(w=>skeleton(w).startsWith(sk));}
       comps.sort((a,b)=>b[0]-a[0]);
-      for(const [,w] of comps){
-        const phrase=(qn.slice(0,qn.length-last.length)+w).trim();
+      for(const [,word] of comps){
+        const phrase=(qn.slice(0,qn.length-last.length)+word).trim();
         if(phrase&&!seen.has(phrase)){seen.add(phrase);out.push(phrase)}
         if(out.length>=limit)break;
       }
@@ -1960,11 +1998,30 @@ html[dir=rtl] .browse-title>strong,html[dir=rtl] article .book-heading h2,html[d
   const floor=8;
   let guard=24;
   const tw=()=>{const r=document.createRange();r.selectNodeContents(el);return r.getBoundingClientRect().width};
-  const room=()=>{const bx=el.parentElement,cs=getComputedStyle(bx);return Math.max(8,bx.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)-12)};
+  const room=()=>stickerRoom(el);
   while(tw()>room()&&size>floor&&guard-->0){size-=1;el.style.fontSize=size+'px'}
   el.style.whiteSpace='nowrap';
  }
- function fitAll(){for(const el of document.querySelectorAll('.sticker-num,.browse-sticker strong'))fitOne(el)}
+ function stickerRoom(el){const bx=el.parentElement,cs=getComputedStyle(bx);return Math.max(8,bx.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight)-12)}
+ // Browse sticker columns have fixed grid tracks. Keep the same one-pixel checks,
+ // including fractional text widths, but group each round's reads before writes.
+ function fitBrowse(labels){
+  for(const el of labels){el.style.fontSize='';el.style.whiteSpace='nowrap';el.style.overflowWrap=''}
+  let active=[];
+  for(const el of labels){
+   if(!el.clientWidth)continue;
+   const range=document.createRange();range.selectNodeContents(el);
+   active.push({el,range,room:stickerRoom(el),size:parseFloat(getComputedStyle(el).fontSize)||44});
+  }
+  for(let round=0;round<24&&active.length;round++){
+   active=active.filter(item=>item.range.getBoundingClientRect().width>item.room&&item.size>8);
+   for(const item of active)item.el.style.fontSize=(--item.size)+'px';
+  }
+ }
+ function fitAll(){
+  fitBrowse(document.querySelectorAll('.browse-sticker strong'));
+  for(const el of document.querySelectorAll('.sticker-num'))fitOne(el);
+ }
  let queued=false;
  function queue(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;fitAll()})}
  new MutationObserver(queue).observe(document.body,{subtree:true,childList:true,characterData:true});
