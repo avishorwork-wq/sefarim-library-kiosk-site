@@ -1,4 +1,4 @@
-// Wide test of v2 transliteration against the real Hebrew catalog + invented entries.
+// Wide test of Hebrew transliteration against the real Hebrew catalog + invented entries.
 import fs from 'node:fs';
 import './51-transliteration.js';
 const T = globalThis.KioskTransliteration;
@@ -105,14 +105,13 @@ for (let i = 0; i < he.length; i++) {
     const q = qparts.join(' ');
     if (T.evidence(q, docs[i])) entryHits = true;
   }
-  // Per-word coverage via direct key intersection (fast, equivalent to a 2-word query match).
+  // Per-word coverage is diagnostic only; random strings may not be real pronunciations.
   for (const w of twords) {
     wordTotal++;
-    const hk = T.hebrewKeys(w);
+    const oneWord = T.build(w, "");
     let ok = false;
     for (const v of variants(w, 6)) {
-      const lk = T.latinKeys(v);
-      if ([...lk].some(k => k.length >= 2 && hk.has(k))) { ok = true; break; }
+      if (T.evidence(v, oneWord)) { ok = true; break; }
     }
     if (ok) wordOk++;
   }
@@ -161,3 +160,26 @@ for (const e of he) {
   if (u) { unc++; if (unc <= 20) console.log('UNCONFIDENT row', e.row, JSON.stringify(e.title), u.reason, u.words.join(',')); }
 }
 console.log('UNCONFIDENT total:', unc);
+
+// Held-out pronunciations, precision and ranking, independent of catalog data.
+import assert from 'node:assert/strict';
+assert.equal(fail.length, 0, 'Known catalog titles should remain findable');
+assert.deepEqual(nFail, [], 'Future entries need no per-title aliases');
+const score=(query,title,author='')=>T.evidence(query,T.build(title,author));
+assert(score('chaim','חַיִּים')>.85);
+assert(score('shabbat','שַׁבָּת')>score('shabbos','שַׁבָּת') && score('shabbos','שַׁבָּת')>.85);
+assert(score('talmid','תלמיד')>score('talmid','תלמוד'));
+assert(score('mishna berura','משנה ברורה')>score('mishna berura','משנה בהירה'));
+assert(score('orhachaim','אור החיים')>.7);
+assert(score('benishchai','בן איש חי')>.7);
+assert(score('by yaakov kohen','ספר חדש','יעקב כהן')>.75);
+assert(score('yaakov kohen','יעקב כהן')>score('yaakov kohen','ספר חדש','יעקב כהן'));
+assert(score('rashi','שו״ת הרא״ש')===0);
+assert(score('ramban','הלכות החגים הרב צבי רימון')===0);
+assert(score('shabbat','שו״ת הרמב״ם')===0);
+assert(score('prayer','פרי אליהו')===0);
+assert(score('chair','מקור חיים')===0);
+assert(score('shulch','שולחן ערוך')===0);
+assert(T.suggest('shulch',T.build('שולחן ערוך',''))>.6);
+assert(T.suggest('mi',T.build('מילים מדברות',''))===0);
+console.log('Held-out precision and pronunciation checks passed');
