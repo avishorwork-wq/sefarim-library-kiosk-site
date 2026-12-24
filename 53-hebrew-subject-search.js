@@ -73,5 +73,53 @@
     const v=tags[want.tag]; if(!v||want.narrow&&!tags[want.narrow])return 0;
     return v;
   }
-  window.KioskHebrewSubjects=Object.freeze({intent,evidence});
+  const namedRows={"31":[["ספר המצוות עם השגות הרמב\"ן","","18",""],["sefer-hamitzvot"]],"368":[["מהרשה המבואר","","59",""],["maharsha","maharsha/kiddushin"]],"833":[["פני משנה ברורה","","127",""],["mishnah-berurah","mishnah-berurah/techumin"]],"884":[["הערות וביאורים על משנה ברורה הלכות שבת","","138",""],["mishnah-berurah","mishnah-berurah/shabbat"]],"809":[["משנה ברורה ביצחק יקרה","","127",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"810":[["משנה ברורה תפארת","","128",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"811":[["משנה ברורה אור המזרח","","128",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"812":[["משנה ברורה עוז והדר","","129,130",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"813":[["משנה ברורה","","127",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"817":[["משנה ברורה עם משנה אחרונה","","131",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"818":[["משנה ברורה דירשו","","131",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"306":[["קצות החושן","","62",""],["shulchan-aruch","shulchan-aruch/choshen-mishpat"]],"1582":[["קצות החושן","","159","קצות החושן"],["shulchan-aruch","shulchan-aruch/choshen-mishpat"]],"234":[["ספר תרומת הכרי","","53",""],["shulchan-aruch","shulchan-aruch/choshen-mishpat"]],"754":[["מקור חיים","ר’ יאיר חיים בכרך","117",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]]};
+  // Relation keys name the immediate target and, where relevant, its parent work.
+  // Even a close title or a match on the parent corpus cannot supply this evidence.
+  const namedTargets=new Map();
+  const targets=(key,variants)=>{for(const name of variants)namedTargets.set(norm(name),key);};
+  targets('sefer-hamitzvot',['sefer hamitzvot','sefer hamitzvos','sefer hamitzvoth','sefer hamitzvot of rambam','rambam sefer hamitzvot','rambams sefer hamitzvot','rambam s sefer hamitzvot','rambams sefer hamitzvos','book of commandments of maimonides','maimonides book of commandments','rambams book of commandments','ספר המצוות','ספר המצוות לרמבם','ספר המצוות של הרמבם','ספר המצוות להרמבם']);
+  targets('mishnah-berurah',['mishnah berurah','mishna berura','mishna berurah','mishnah brurah','mishna brura','mishnah berura','משנה ברורה','המשנה ברורה','משנב','המב','chafetz chaim s mishnah berurah','mishnah berurah on shulchan aruch','mishnah berurah on shulchan arukh','mishnah berurah on orach chayim','משנה ברורה על שולחן ערוך','משנה ברורה על אורח חיים','משנה ברורה של החפץ חיים']);
+  targets('mishnah-berurah/shabbat',['mishnah berurah on shabbat','mishnah berurah on shabbos','mishnah berurah shabbat laws','mishnah berurah laws of shabbat','mishnah berurah hilchot shabbat','משנה ברורה הלכות שבת','משנה ברורה על הלכות שבת','משנה ברורה דיני שבת','משנה ברורה שבת']);
+  targets('mishnah-berurah/techumin',['mishnah berurah on techumin','mishnah berurah on eruv techumin','משנה ברורה הלכות תחומין','משנה ברורה על תחומין','משנה ברורה על הלכות עירובי תחומין']);
+  targets('maharsha',['maharsha','maharsha s commentary','maharshas commentary','shmuel eidels','מהרשא','המהרשא','מהרשה','המהרשה','חידושי הלכות מהרשא']);
+  targets('maharsha/kiddushin',['maharsha on kiddushin','maharsha on kidushin','maharsha on tractate kiddushin','maharsha kiddushin','maharsha on masechet kiddushin','maharsha on maseches kiddushin','maharshas commentary on kiddushin','maharsha s commentary on kiddushin','מהרשא מסכת קידושין','מהרשא על קידושין','מהרשא על מסכת קידושין','המהרשא על מסכת קידושין','המהרשא על קידושין','מהרשה על מסכת קידושין','מהרשא בקידושין']);
+  const sections=[['choshen-mishpat',['choshen mishpat','choshen hamishpat','חושן משפט','חושן המשפט','חומ']],['orach-chaim',['orach chaim','orach chayim','orah hayyim','אורח חיים','אוח']]];
+  for(const sa of ['shulchan aruch','shulchan arukh','shulhan arukh','שולחן ערוך','שלחן ערוך','השולחן ערוך','השלחן ערוך','שוע','השו ע']){
+    targets('shulchan-aruch',[sa]);
+    for(const [key,names] of sections)for(const name of names)targets('shulchan-aruch/'+key,[sa+' '+name,sa+' on '+name,sa+' חלק '+name]);
+  }
+  for(const [key,names] of sections)targets('shulchan-aruch/'+key,names);
+  const broadNamedTargets=new Set([
+    ...gemara,...chumash,...tanakh,...mishnah,...Object.values(pentateuch).flat(),
+    'rambam','maimonides','רמבם','הרמבם','mishneh torah','mishne torah','משנה תורה','משנה תורה לרמבם','משנה תורה להרמבם',
+    ...Object.values(tract).flatMap(names=>names.flatMap(name=>[name,...['tractate','masechet','maseches','מסכת'].map(p=>p+' '+name)])),
+  ].map(norm));
+  const namedPrefix=new Set(commentators.map(norm));
+  const findTarget=q=>{
+    const words=q.replace(/^(?:הערות|חידושים) ו(ביאורים|פירושים) /,'$1 ').split(' '),i=words.findIndex(w=>namedPrefix.has(w));
+    if(i<0||!words[i+1])return '';
+    const lead=words.slice(0,i).join(' ');
+    if(lead&&!/^(?:looking for|find|show(?: me)?|i want|i m looking for|im looking for|(?:books?|sefarim|seforim) (?:with|of)|ספר(?:ים)?(?: של| עם)?|מחפש(?:ים)?|חפש(?:ו)?)$/.test(lead))return '';
+    let rest=words.slice(i+1);
+    if(['on','to','על','ל'].includes(rest[0]))rest.shift();
+    else if(/^ל[א-ת]+$/.test(rest[0]))rest[0]=rest[0].slice(1);
+    else if(!(namedTargets.has(rest.join(' '))&&/^[א-ת]+$/.test(words[i])))return ''; // Do not interpret authored-by phrasing as a target.
+    let t=rest.join(' ').replace(/^the /,'').trim();
+    t=t.replace(/^(?:commentary (?:by|of|on)|commentaries (?:by|of|on)|פירוש(?:ו|ים)? (?:של|על)|ביאור(?:ו|ים)? (?:של|על)) /,'');
+    return t;
+  };
+  function namedIntent(query){
+    const t=findTarget(norm(query)); if(!t)return null;
+    const id=namedTargets.get(t); if(id)return {id};
+    if(broadNamedTargets.has(t))return null;
+    return {id:null};
+  }
+  function namedEvidence(b,want){
+    if(!want?.id||b.library!=='עברית (303)'||b.hidden===true)return false;
+    const row=namedRows[b.row]; if(!row)return false;
+    const [id,keys]=row;
+    return keys.includes(want.id)&&id[0]===b.title&&id[1]===String(b.author??'')&&String(id[2])===String(b.location??'')&&id[3]===String(b.metadata??'');
+  }
+  window.KioskHebrewSubjects=Object.freeze({intent,evidence,namedIntent,namedEvidence});
 })();
