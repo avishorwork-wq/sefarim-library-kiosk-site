@@ -59,7 +59,7 @@ const slots=new Map();let lastTime=null;
 const opts={duration:500,easing:'ease-out',feather:3,stagger:0};
 
 function node(cls,text=''){const el=document.createElement('span');el.className=cls;el.textContent=text;return el;}
-function stopReel(slot){if(!slot.anim)return;const a=slot.anim;slot.anim=null;a.cancel();slot.layer.remove();slot.layer=null;slot.ink.style.visibility='';}
+function stopReel(slot){if(!slot.anim)return;const a=slot.anim;slot.anim=null;a.cancel();slot.paint.forEach(animation=>animation.cancel());slot.paint=[];slot.layer.remove();slot.layer=null;slot.ink.style.visibility='';}
 function animateDigit(slot,old,value,delay){
  const {el,marker,ink}=slot;
  const css=getComputedStyle(clock);measure.font=`${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
@@ -72,11 +72,22 @@ function animateDigit(slot,old,value,delay){
  span.style.top=top+'px';span.style.height=windowHeight+'px';
  if(opts.feather>0)span.style.maskImage=`linear-gradient(to bottom,transparent,#000 ${opts.feather}px,#000 calc(100% - ${opts.feather}px),transparent)`;
  span.dataset.bounded='';
- const oldFace=node('reel-face clock-ink',old),nextFace=node('reel-face clock-ink',value);
- oldFace.style.top= -top+'px';nextFace.style.top=windowHeight-top+'px';
+ // Use the same inline gradient box as the resting digit. Counter-scroll the
+ // ink inside that box so the clock's light stays at the same screen height.
+ const oldFace=node('reel-face'),nextFace=node('reel-face');
+ const oldInk=node('clock-ink',old),nextInk=node('clock-ink',value);
+ oldFace.style.top=-top+'px';nextFace.style.top=windowHeight-top+'px';
+ oldFace.append(oldInk);nextFace.append(nextInk);
  track.append(oldFace,nextFace);span.append(track);el.append(span);ink.style.visibility='hidden';
- const a=track.animate([{transform:'translate3d(0,0,0)'},{transform:`translate3d(0,${-windowHeight}px,0)`}],{duration:opts.duration,delay,easing:opts.easing,fill:'both'});
- slot.anim=a;slot.layer=span;
+ const timing={duration:opts.duration,delay,easing:opts.easing,fill:'both'};
+ const paint=(face,from,to)=>{
+  face.style.backgroundRepeat='no-repeat';
+  return face.animate([{backgroundPositionY:`${from}px`},{backgroundPositionY:`${to}px`}],timing);
+ };
+ const a=track.animate([{transform:'translate3d(0,0,0)'},{transform:`translate3d(0,${-windowHeight}px,0)`}],timing);
+ slot.anim=a;slot.paint=[paint(oldInk,0,windowHeight),paint(nextInk,-windowHeight,0)];slot.layer=span;
+ const start=document.timeline.currentTime;
+ if(start!==null)for(const animation of [a,...slot.paint])animation.startTime=start;
  a.finished.then(()=>{if(slot.anim===a)stopReel(slot);}).catch(()=>{});
 }
 function drawClock(parts,time,allowRoll){
