@@ -176,6 +176,49 @@ if(s.cx<-s.r-60||s.cx>W+s.r+60||s.cy<-s.r-60||s.cy>H+s.r+60){spawn(s,false);cont
 apply(s)}}
 requestAnimationFrame(tick)};
 requestAnimationFrame(tick);try{window.__idleMesh='drift4-20261118'}catch(e){}}}setInterval(resync,600000);addEventListener('online',resync);document.addEventListener('visibilitychange',()=>{render();arm();if(!document.hidden)resync()})}screen.onclick=()=>{if(state!=='idle')return;state='transition';coverActiveBackground(false);clean();screen.style.opacity='0';setTimeout(()=>{screen.style.pointerEvents='none';state='active';last=Date.now()},reduced()?0:850)};
+
+// Temporary owner-requested speaker check. No autoplay and no ordinary browser prompt.
+{
+ const until=Date.parse('2026-12-24T12:22:00Z');
+ const testKey='netiv-speaker-test-20261224T1207';
+ const Audio=window.AudioContext||window.webkitAudioContext;
+ let unused=false;
+ try{unused=!localStorage.getItem(testKey)}catch{}
+ if(typeof window.LibraryOwner?.logoHold==='function'&&Audio&&unused&&Date.now()<until){
+  const button=document.createElement('button');
+  button.type='button';button.id='kiosk-audio-test';button.textContent='Play test sound (loud)';
+  button.hidden=true;button.dir='ltr';
+  button.style.cssText='position:fixed;z-index:10001;top:calc(16px + env(safe-area-inset-top, 0px));right:16px;max-width:calc(100vw - 32px);min-height:48px;padding:10px 18px;border:1px solid #90c7e7;border-radius:12px;background:#112d45;color:#f2faff;font:600 16px/1.3 Arial,sans-serif;cursor:pointer;touch-action:manipulation';
+  const available=()=>state==='idle'&&!document.hidden&&window.KioskCalendarLock?.locked===false&&Date.now()<until;
+  let working=false;
+  const sync=()=>{button.hidden=!available();};
+  const observer=new MutationObserver(sync);
+  observer.observe(screen,{attributes:true,attributeFilter:['style','hidden']});
+  function remove(){observer.disconnect();clearTimeout(expiry);document.removeEventListener('visibilitychange',sync);window.removeEventListener('kiosk-calendar-lock',sync);button.remove();}
+  const expiry=setTimeout(remove,Math.max(0,until-Date.now()));
+  document.addEventListener('visibilitychange',sync);
+  window.addEventListener('kiosk-calendar-lock',sync);
+  button.addEventListener('click',async e=>{
+   if(!e.isTrusted||working||!available())return;
+   e.stopPropagation();working=true;button.disabled=true;
+   let ctx;
+   try{
+    ctx=new Audio();
+    if(ctx.state!=='running')await Promise.race([ctx.resume(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Audio blocked')),1200))]);
+    if(ctx.state!=='running'||!available()||localStorage.getItem(testKey))throw Error('Test not available');
+    const tone=ctx.createOscillator(),gain=ctx.createGain(),t=ctx.currentTime+.02;
+    tone.type='sine';tone.frequency.setValueAtTime(660,t);tone.frequency.setValueAtTime(880,t+.28);
+    gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.55,t+.08);gain.gain.setValueAtTime(.55,t+.42);gain.gain.linearRampToValueAtTime(0,t+.65);
+    tone.connect(gain);gain.connect(ctx.destination);tone.onended=()=>ctx.close().catch(()=>{});
+    localStorage.setItem(testKey,'played');tone.start(t);tone.stop(t+.68);remove();
+   }catch{
+    ctx?.close().catch(()=>{});working=false;button.disabled=false;button.textContent='Sound unavailable. Tap to retry';
+   }
+  });
+  screen.after(button);sync();
+ }
+}
+
 root.querySelector('#continue').onclick=resume;warn.addEventListener('cancel',e=>{e.preventDefault();resume()});
 addEventListener('kiosk-calendar-lock',e=>{warn.close();last=Date.now();deadline=0;if(state==='warning')state='active';for(const a of root.getAnimations?.({subtree:true})||[]){if(e.detail.locked)a.pause();else a.play()}});
 setInterval(()=>{if(window.KioskCalendarLock?.locked){warn.close();last=Date.now();return}if(admin()){if(state==='warning')resume();last=Date.now();return}if(document.hidden){last=Date.now();return}const now=Date.now();if(state==='active'&&now-last>=30000){state='warning';deadline=now+15000;count.textContent='15';warn.showModal();root.querySelector('#continue').focus()}else if(state==='warning'){count.textContent=Math.max(0,Math.ceil((deadline-now)/1000));root.querySelector('.ring-progress').style.strokeDashoffset=314*(1-Math.max(0,(deadline-now)/15000));if(now>=deadline)sleep()}},200);
