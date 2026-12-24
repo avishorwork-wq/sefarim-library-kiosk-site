@@ -34,7 +34,7 @@ root.append(design);
 clock.dataset.rolling='';clock.dir='ltr';clock.setAttribute('role','timer');
 const measure=document.createElement('canvas').getContext('2d');
 const slots=new Map();let lastTime=null;
-const opts={duration:420,easing:'cubic-bezier(.46,0,.54,1)',feather:3,stagger:30};
+const opts={duration:500,easing:'ease-out',feather:3,stagger:0};
 
 function node(cls,text=''){const el=document.createElement('span');el.className=cls;el.textContent=text;return el;}
 function stopReel(slot){if(!slot.anim)return;const a=slot.anim;slot.anim=null;a.cancel();slot.layer.remove();slot.layer=null;slot.ink.style.visibility='';}
