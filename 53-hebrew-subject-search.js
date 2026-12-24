@@ -73,6 +73,37 @@
     const v=tags[want.tag]; if(!v||want.narrow&&!tags[want.narrow])return 0;
     return v;
   }
+  // English subject evidence from the existing catalog, not from the query's language alone.
+  function englishEvidence(b,want){
+    if(!want||(b.library||'ENGLISH (301)')!=='ENGLISH (301)')return 0;
+    const title=norm(b.title), category=norm(b.subtopic), description=norm(b.summary), labels=norm(b.tags);
+    const catalogText=[title,description,labels].join(' ');
+    if(want.narrow){
+      const [kind,key]=want.narrow.split(':');
+      const variants=(kind==='tractate'?tract:pentateuch)[key];
+      if(!variants||!matches(catalogText,variants))return 0;
+    }
+    if(want.tag.endsWith('-commentary')){
+      const corpus={
+        'gemara-commentary':gemara,'chumash-commentary':chumash,'tanakh-commentary':tanakh,
+        'mishnah-commentary':mishnah,'rambam-commentary':['mishneh torah','rambam','maimonides']
+      }[want.tag];
+      if(!corpus)return 0;
+      const headings=[title,category].join(' ');
+      if(want.tag==='chumash-commentary'&&category==='chumash commentaries')return 2;
+      const forms=corpus.filter(x=>/^[a-z ]+$/.test(x));
+      const directed=forms.flatMap(x=>['commentary on '+x,'commentary on the '+x,x+' commentary','commentaries on '+x]);
+      return matches(headings,directed)?2:matches(description,directed)?1:0;
+    }
+    const variants=({gemara,chumash,mishnah})[want.tag]||aliases[want.tag];
+    if(!variants)return 0;
+    // A category alone can be a shelf grouping, and a title word alone can be figurative.
+    const categoryHit=matches(category,variants)||intent(category)?.tag===want.tag;
+    const titleHit=matches(title,variants);
+    // A description that only repeats the title is not independent confirmation.
+    const textHit=matches(description.replaceAll(title,' ')+' '+labels,variants);
+    return categoryHit&&(titleHit||textHit)?2:titleHit&&textHit?1:0;
+  }
   const namedRows={"31":[["ספר המצוות עם השגות הרמב\"ן","","18",""],["sefer-hamitzvot"]],"368":[["מהרשה המבואר","","59",""],["maharsha","maharsha/kiddushin"]],"833":[["פני משנה ברורה","","127",""],["mishnah-berurah","mishnah-berurah/techumin"]],"884":[["הערות וביאורים על משנה ברורה הלכות שבת","","138",""],["mishnah-berurah","mishnah-berurah/shabbat"]],"809":[["משנה ברורה ביצחק יקרה","","127",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"810":[["משנה ברורה תפארת","","128",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"811":[["משנה ברורה אור המזרח","","128",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"812":[["משנה ברורה עוז והדר","","129,130",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"813":[["משנה ברורה","","127",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"817":[["משנה ברורה עם משנה אחרונה","","131",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"818":[["משנה ברורה דירשו","","131",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]],"306":[["קצות החושן","","62",""],["shulchan-aruch","shulchan-aruch/choshen-mishpat"]],"1582":[["קצות החושן","","159","קצות החושן"],["shulchan-aruch","shulchan-aruch/choshen-mishpat"]],"234":[["ספר תרומת הכרי","","53",""],["shulchan-aruch","shulchan-aruch/choshen-mishpat"]],"754":[["מקור חיים","ר’ יאיר חיים בכרך","117",""],["shulchan-aruch","shulchan-aruch/orach-chaim"]]};
   // Relation keys name the immediate target and, where relevant, its parent work.
   // Even a close title or a match on the parent corpus cannot supply this evidence.
@@ -121,5 +152,5 @@
     const [id,keys]=row;
     return keys.includes(want.id)&&id[0]===b.title&&id[1]===String(b.author??'')&&String(id[2])===String(b.location??'')&&id[3]===String(b.metadata??'');
   }
-  window.KioskHebrewSubjects=Object.freeze({intent,evidence,namedIntent,namedEvidence});
+  window.KioskHebrewSubjects=Object.freeze({intent,evidence,englishEvidence,namedIntent,namedEvidence});
 })();

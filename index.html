@@ -1195,6 +1195,9 @@ async function searchAsync(query,topic='',location='',limit=20,library=''){if(wi
     return {results:matches.slice(0,limit),total_matching_filter:matches.length,message:'Suggestions are ranked matches, not guarantees of coverage.'};
   }
   const subject=window.KioskHebrewSubjectData&&window.KioskHebrewSubjects?.intent(originalQuery);
+  // Apply language preference only to Latin-script input in All libraries.
+  // Restricted title and verified named-commentary paths above retain their evidence rules.
+  const mixedEnglish=!library&&/\p{Script=Latin}/u.test(originalQuery)&&!/(?!\p{Script=Latin})\p{L}/u.test(originalQuery);
   const electricalIntent=/\b(electric(?:al|ity)?|appliances?|lamps?)\b/i.test(query)||(/\b(lights?)\b/i.test(query)&&/\b(turn|turning|switch|switching)\b/i.test(query));
   const shabbosIntent=/\b(shabbos|shabos|shabbat|sabbath)\b/i.test(query)||/שבת/.test(query);
   const rawTerms=[...tokens(originalQuery)];
@@ -1244,7 +1247,8 @@ async function searchAsync(query,topic='',location='',limit=20,library=''){if(wi
     const aliasHit=Array.isArray(b.aliases)&&b.aliases.some(a=>norm(a).trim()===nq);
     const unchangedIdentity=title.trim()===norm(originalQuery).trim()||author.trim()===norm(originalQuery).trim()||aliasHit;
     if(subjectMatch&&!unchangedIdentity){
-      ranked.push([(subjectMatch===2?1.64:1.38)+Math.min(overlap,1)*.16,i,semantic[i],overlap,[],0]);
+      const subjectScore=mixedEnglish?(subjectMatch===2?1.16:1.045):(subjectMatch===2?1.64:1.38);
+      ranked.push([subjectScore+Math.min(overlap,1)*(mixedEnglish?.07:.16),i,semantic[i],overlap,[],0]);
       continue;
     }
     if(subject?.explicit&&isHebrew&&!unchangedIdentity)continue;
@@ -1278,7 +1282,15 @@ async function searchAsync(query,topic='',location='',limit=20,library=''){if(wi
     const evidenceText=[b.title,b.summary,b.tags].join(' ');
     const electricalEvidence=/\b(electric(?:al|ity)?|appliances?|technology)\b/i.test(evidenceText);
     const contextAdjustment=electricalIntent&&shabbosIntent?(electricalEvidence?0.14:(/\b(chanukah|menorah|candle)\b/i.test(evidenceText)?-0.09:0)):0;
-    const hasD=String(b.summary||'').trim()?1:0;const score=contextAdjustment+(1-LEXW)*semantic[i]*(hasD?1:(LEXW<0.2?0.62:NODESC_W))+LEXW*overlap*(hasD?1:0.6)+boost;
+    const hasD=String(b.summary||'').trim()?1:0;let score=contextAdjustment+(1-LEXW)*semantic[i]*(hasD?1:(LEXW<0.2?0.62:NODESC_W))+LEXW*overlap*(hasD?1:0.6)+boost;
+    if(mixedEnglish){
+      if(exactTitle)score+=1.4; // Keep exact catalog title matches ahead of thematic suggestions.
+      if(!isHebrew){
+        const englishTopic=hebrewSubject?.englishEvidence?.(b,subject)||0;
+        if(englishTopic)score=Math.max(score,(englishTopic===2?1.045:.98)+Math.min(1.15,score)*.19);
+        else if(!subject&&(overlap>=.5||semantic[i]>=.44||boost>=.24))score+=.08;
+      }
+    }
     const matched=[...DOC_WORDS[i]].filter(t=>terms.has(t)).sort();
     ranked.push([score,i,semantic[i],overlap,matched,crossScriptIdentity]);
   }
