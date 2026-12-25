@@ -58,15 +58,19 @@
       authst.className = "err";
     }
   });
-  async function closeAdmin() {
+  let closingAdmin = false;
+  function closeAdmin() {
+    if (closingAdmin) return;
+    closingAdmin = true;
+    // Local sign-out starts synchronously; a slow server must not keep Admin open.
     try {
-      await AdminAuth.signOut();
+      Promise.resolve(AdminAuth.signOut({ background: true })).catch(() => {});
     } catch (_) {}
     root.remove();
     style.remove();
     window.__adminLoaded = false;
     try {
-      history.replaceState(null, "", location.pathname + location.search);
+      history.replaceState(history.state, "", location.pathname + location.search);
     } catch (_) {
       location.hash = "";
     }

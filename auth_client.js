@@ -5,9 +5,24 @@
   var session = null, timer = null;
   function rand() { var a = new Uint8Array(32); crypto.getRandomValues(a); return Array.from(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
   async function sha256Hex(s) { var d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return Array.from(new Uint8Array(d), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
-  async function post(body) {
-    var r = await fetch(cfg.adminEndpoint||cfg.requestEndpoint, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+  async function post(body, signal) {
+    var r = await fetch(cfg.adminEndpoint||cfg.requestEndpoint, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), signal: signal });
+    if (signal && !r.ok) throw new Error('Logout HTTP failure');
     return r.json();
+  }
+  async function logoutInBackground(body) {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var controller = new AbortController();
+      var deadline = setTimeout(function () { controller.abort(); }, 2500);
+      try {
+        await post(body, controller.signal);
+        return;
+      } catch (_) {
+        // Retry one failed or timed-out request using the same revoked local token.
+      } finally {
+        clearTimeout(deadline);
+      }
+    }
   }
   window.AdminAuth = {
     isSignedIn: function () { return !!session; },
@@ -30,6 +45,12 @@
         client.requestCode();
       });
     },
-    signOut: async function () { var s = session; session = null; if (s) await post({ action: 'authLogout', session: s }); }
+    signOut: async function (options) {
+      var s = session; session = null; clearTimeout(timer); timer = null;
+      if (!s) return;
+      var body = { action: 'authLogout', session: s };
+      if (options && options.background) return logoutInBackground(body);
+      await post(body);
+    }
   };
 })();
