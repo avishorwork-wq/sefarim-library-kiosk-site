@@ -89,18 +89,20 @@ const measure=document.createElement('canvas').getContext('2d');
 const slots=new Map();let lastTime=null;
 const opts={duration:500,easing:'ease-out',feather:3,stagger:0};
 
-// Center the visible digit ink rather than the old row including its small period label.
+// Keep optical centering tied to the fixed slots and a stable reference numeral.
+// Re-centering from the live first and last glyphs shifts the whole clock at a minute tick.
 function centerClockInk(){
  if(!measure)return;
- const first=slots.get(clock.hasAttribute('data-short')?'h1':'h2')?.ink,last=slots.get('m1')?.ink;
- if(!first?.textContent||!last?.textContent)return;
- const box=clock.getBoundingClientRect();if(!box.width)return;
+ const first=slots.get(clock.hasAttribute('data-short')?'h1':'h2')?.el,last=slots.get('m1')?.el;
+ if(!first||!last)return;
+ const width=clock.offsetWidth;if(!width)return;
  const css=getComputedStyle(clock);
  measure.font=`${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
- const a=measure.measureText(first.textContent),z=measure.measureText(last.textContent);
- const left=first.getBoundingClientRect().left-box.left-a.actualBoundingBoxLeft;
- const right=last.getBoundingClientRect().left-box.left+z.actualBoundingBoxRight;
- clock.style.setProperty('--clock-optical-x',((box.width-left-right)/2).toFixed(2)+'px');
+ measure.textAlign='center';
+ const anchor=measure.measureText('0');
+ const left=first.offsetLeft+first.offsetWidth/2-anchor.actualBoundingBoxLeft;
+ const right=last.offsetLeft+last.offsetWidth/2+anchor.actualBoundingBoxRight;
+ clock.style.setProperty('--clock-optical-x',((width-left-right)/2).toFixed(2)+'px');
 }
 addEventListener('resize',centerClockInk);
 document.fonts?.ready.then(centerClockInk);
