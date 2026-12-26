@@ -1652,12 +1652,89 @@ function fit(){const open=k.classList.contains('open');document.body.classList.t
 function reveal(f){requestAnimationFrame(()=>{fit();const r=f.getBoundingClientRect(),top=k.getBoundingClientRect().top;if(k.classList.contains('open')&&r.bottom>top-16)scrollBy({top:r.bottom-top+24,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});});}
 for(const f of document.querySelectorAll('input,textarea'))f.addEventListener('focus',()=>reveal(f));new MutationObserver(fit).observe(k,{attributes:true,attributeFilter:['class']});new ResizeObserver(fit).observe(k);new MutationObserver(fit).observe(sug,{childList:true,attributes:true,attributeFilter:['hidden']});addEventListener('resize',fit);window.__fit=fit;
 })();
-</script><script>/* Admin panel loader: runs ONLY when the URL hash is #admin. Patrons never load any admin code. */
-(function(){function go(){if(location.hash!=='#admin'||window.__adminLoaded)return;window.__adminLoaded=true;var c=window.KIOSK_CONFIG=window.KIOSK_CONFIG||{};c.dataEndpoint=c.dataEndpoint||'https://script.google.com/macros/s/AKfycbw-vwSy2xw8WTG7iXN9iopdrHoPCz3GoCFjetW6tdhANgN-wNWNmC2Q6tC0P-tkd20/exec';c.requestEndpoint=c.requestEndpoint||'https://script.google.com/macros/s/AKfycbw-vwSy2xw8WTG7iXN9iopdrHoPCz3GoCFjetW6tdhANgN-wNWNmC2Q6tC0P-tkd20/exec';
-function ld(src,cb){var s=document.createElement('script');s.src=src;s.onload=cb;document.head.appendChild(s)}
-function chain(){ld('auth_client.js?v=admin-exit-1',function(){ld('admin.js?v=admin-exit-1')})}
-if(window.google&&google.accounts)chain();else ld('https://accounts.google.com/gsi/client',chain)}
-addEventListener('hashchange',go);go()})()</script>
+</script><script>/* Load web admin only from the existing #admin entry point. Auth and PIN remain unchanged. */
+(function () {
+  const MAX_WAIT_MS = 8000;
+  let active = null, serial = 0, notice = null, noticeTimer = 0;
+  function dismissNotice() { clearTimeout(noticeTimer); if (notice) notice.remove(); notice = null; }
+  function explainFailure() {
+    dismissNotice();
+    const message = document.createElement('p');
+    message.id = 'kiosk-admin-load-status';
+    message.setAttribute('role', 'status');
+    message.style.cssText = 'position:fixed;bottom:16px;left:16px;right:16px;max-width:460px;margin:auto;padding:12px 16px;background:#fff;color:#233640;border:2px solid #527266;border-radius:10px;z-index:9999;font:16px/1.4 system-ui,sans-serif';
+    message.textContent = 'Library admin could not load. The library is still open.';
+    document.body.appendChild(message);
+    notice = message; noticeTimer = setTimeout(dismissNotice, 10000);
+  }
+  function cancel(attempt) {
+    if (active !== attempt) return;
+    active = null;
+    window.__kioskAdminLoaderSerial = 0;
+    attempt.abort.abort();
+  }
+  function load(src, attempt, isAdmin) {
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      const signal = attempt.abort.signal;
+      if (signal.aborted) { reject(new Error('cancelled')); return; }
+      if (isAdmin) script.dataset.kioskAdminLoader = String(attempt.number);
+      function finish(ok) {
+        signal.removeEventListener('abort', abort);
+        script.onload = script.onerror = null;
+        script.remove();
+        ok ? resolve() : reject(new Error('script unavailable'));
+      }
+      function abort() { finish(false); }
+      signal.addEventListener('abort', abort, {once:true});
+      script.onload = () => finish(true);
+      script.onerror = () => finish(false);
+      script.src = src;
+      document.head.appendChild(script);
+    });
+  }
+  function stillHere(attempt) {
+    if (active !== attempt || location.hash !== '#admin') throw new Error('cancelled');
+  }
+  async function open() {
+    if (location.hash !== '#admin') {
+      if (active) cancel(active);
+      return;
+    }
+    if (active || document.getElementById('kadmin')) return;
+    dismissNotice();
+    const c = window.KIOSK_CONFIG = window.KIOSK_CONFIG || {};
+    c.dataEndpoint=c.dataEndpoint||'https://script.google.com/macros/s/AKfycbw-vwSy2xw8WTG7iXN9iopdrHoPCz3GoCFjetW6tdhANgN-wNWNmC2Q6tC0P-tkd20/exec';c.requestEndpoint=c.requestEndpoint||'https://script.google.com/macros/s/AKfycbw-vwSy2xw8WTG7iXN9iopdrHoPCz3GoCFjetW6tdhANgN-wNWNmC2Q6tC0P-tkd20/exec';
+    const attempt = {number: ++serial, abort: new AbortController()};
+    active = attempt;
+    window.__kioskAdminLoaderSerial = attempt.number;
+    const deadline = setTimeout(() => attempt.abort.abort(), MAX_WAIT_MS);
+    try {
+      if (!(window.google && google.accounts)) await load('https://accounts.google.com/gsi/client', attempt, false);
+      stillHere(attempt);
+      if (!(window.google && google.accounts)) throw new Error('google unavailable');
+      await load('auth_client.js?v=admin-exit-1', attempt, false);
+      stillHere(attempt);
+      if (!window.AdminAuth) throw new Error('auth unavailable');
+      await load('admin-loader-recovery-v1.js', attempt, true);
+      stillHere(attempt);
+      if (!document.getElementById('kadmin')) throw new Error('admin unavailable');
+      window.__adminLoaded = true;
+    } catch (_) {
+      if (active !== attempt || location.hash !== '#admin') return;
+      window.__adminLoaded = false;
+      try { history.replaceState(history.state, '', location.pathname + location.search); }
+      catch (_) { location.hash = ''; }
+      explainFailure();
+    } finally {
+      clearTimeout(deadline);
+      cancel(attempt);
+    }
+  }
+  addEventListener('hashchange', open);
+  open();
+})();
+</script>
 <style>html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{max-width:100%;overflow-x:hidden}
 article.glass{grid-template-columns:104px minmax(0,1fr)}
