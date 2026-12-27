@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Shabbos lock - test copy</title></head><body>
+<script>
+(async () => {
+  // Pinned instant: Saturday 2 January 2027, 12:00 in Jerusalem (mid-Shabbat).
+  const PINNED = Date.parse('2027-01-02T12:00:00+02:00');
+  const r = await fetch('./index.html', { cache: 'no-store' });
+  let h = await r.text();
+  const clock = [
+    '<scr' + 'ipt>(function(){',
+    'var P=' + PINNED + ';',
+    'var R=Date;',
+    'function F(){ return arguments.length ? new R(...arguments) : new R(P); }',
+    'F.now=function(){return P};F.parse=R.parse;F.UTC=R.UTC;F.prototype=R.prototype;window.Date=F;',
+    'try{Object.defineProperty(Navigator.prototype,"onLine",{configurable:true,get:function(){return false}})}catch(e){}',
+    'var rf=window.fetch?window.fetch.bind(window):null;',
+    'window.fetch=function(u,o){var s=String((u&&u.url)||u);if(s.indexOf("config.js?clock=")>=0){return Promise.reject(new Error("offline in test copy"))}return rf?rf(u,o):Promise.reject(new Error("no fetch"))};',
+    '})();',
+    '</scr' + 'ipt>'
+  ].join('');
+  h = h.replace(/<head([^>]*)>/i, function (m, attrs) { return '<head' + attrs + '>' + clock; });
+  const banner = '<div style="position:fixed;z-index:2147483647;bottom:0;left:0;right:0;background:#7a1010;color:#fff;font:600 13px/1.5 Arial,sans-serif;padding:5px 10px;text-align:center">TEST COPY - clock pinned to Sat 2 Jan 2027 12:00 Jerusalem, network date check disabled. Reload to clear.</div>';
+  h = h.replace('</body>', banner + '</body>');
+  document.open(); document.write(h); document.close();
+})().catch(e => { document.body.textContent = 'test copy failed: ' + e; });
+</script>
+</body></html>
