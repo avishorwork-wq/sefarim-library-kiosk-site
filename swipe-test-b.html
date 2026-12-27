@@ -4,7 +4,7 @@
   const r = await fetch('./index.html', { cache: 'no-store' });
   let h = await r.text();
   h = h.replace(/<script src="\.\/54-swipe-typing\.js[^"]*"[^>]*><\/script>/g, '');
-  const inject = '<script src="./54-swipe-typing.js?v=20261228-a" defer><\/script>'
+  const inject = '<script src="./54-swipe-typing.js?v=20261228-c" defer><\/script>'
     + '<div id="test-banner" style="position:fixed;z-index:99999;top:0;left:0;right:0;background:#8F0F14;color:#fff;font:600 15px/1.5 Arial,sans-serif;padding:8px 14px;text-align:center">TEST BUILD - swipe typing preview. Nothing here sends a book request or changes the library.</div>'
     + '<div id="swipe-debug" style="position:fixed;z-index:99999;bottom:0;left:0;right:0;background:#111;color:#7CFC00;font:600 13px/1.6 monospace;padding:4px 10px;text-align:center">swipe: waiting for first gesture</div>'
     + '<script>document.addEventListener("kiosk-swipe",function(e){document.getElementById("swipe-debug").textContent="swipe: "+e.detail});setTimeout(function(){var d=document.getElementById("swipe-debug");if(d&&d.textContent.indexOf("waiting")>-1){d.textContent="swipe: plugin "+(window.KioskSwipe?"loaded":"NOT loaded")+" | keys "+document.querySelectorAll("button.key").length}},3000);window.addEventListener("submit",function(e){var f=e.target;if(f&&f.id==="request-form"){e.preventDefault();e.stopImmediatePropagation();alert("This is a test build. Book requests are disabled.")}},true);var _f=window.fetch;window.fetch=function(u,o){try{var s=String(u&&u.url||u);if(/kiosk-book-intake/.test(s))return Promise.reject(new Error("disabled in test build"))}catch(_){}return _f.apply(this,arguments)};<\/script>';
