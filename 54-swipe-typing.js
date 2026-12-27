@@ -14,7 +14,7 @@
     he: 'שלום תורה גמרא חומש משנה הלכה מוסר חסידות קבלה תפילה שבת חג מועד פסח סוכות פורים חנוכה שבועות אבלות נישואין גירושין כשרות עם ישראל ירושלים בית המקדש קרבנות ספר ספרים פירוש ביאור חידושים דרשות שו תשובות הרב רבי ילדים חינוך סיפור סיפורים היסטוריה מוסר השכל אמונה ביטחון תשובה צדקה חסד משפט דינים עדים שבועות נדרים מעשרות שמיטה עירוב'.split(/\s+/)
   };
   const isHe = () => kbd.dataset.keyboardLanguage === 'he';
-  let centers = new Map(), pitch = 40, lex = { en: null, he: null }, building = { en: false, he: false };
+  let centers = new Map(), pitch = 40, lex = { en: null, he: null }, building = { en: false, he: false }, built = { en: false, he: false };
 
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   function measure() {
@@ -28,7 +28,13 @@
     if (!cs.size) return false;
     ws.sort((a, b) => a - b);
     centers = cs; pitch = ws[Math.floor(ws.length / 2)] || 40;
-    lex = { en: null, he: null };
+    const lang0 = isHe() ? 'he' : 'en';
+    if (!lex[lang0]) {
+      const base = [];
+      for (const w of COMMON[lang0]) { const sh = wordShape(w); if (sh) base.push(sh); }
+      lex[lang0] = base;
+    }
+    if (!built[lang0]) ensureLexicon();
     return true;
   }
   function resample(pts, n) {
@@ -96,9 +102,9 @@
   }
   async function ensureLexicon() {
     const lang = isHe() ? 'he' : 'en';
-    if (lex[lang] || building[lang]) return lex[lang];
+    if (built[lang] || building[lang]) return lex[lang];
     building[lang] = true;
-    try { lex[lang] = await harvest(lang); } finally { building[lang] = false; }
+    try { lex[lang] = await harvest(lang); built[lang] = true; } finally { building[lang] = false; }
     return lex[lang];
   }
   function decode(path) {
@@ -128,43 +134,97 @@
   }
   let drag = null;
   const path = [];
-  kbd.addEventListener('pointerdown', e => {
-    const b = e.target.closest?.('button.key');
+  function keyAt(x, y) {
+    const el = document.elementFromPoint(x, y)?.closest?.('button.key');
+    const t = (el?.textContent || '').trim();
+    return (t.length === 1 && LETTER.test(t)) ? t : null;
+  }
+  function fieldFor() {
+    const f = field();
+    if (f) return f;
+    const q = document.getElementById('query');
+    if (!q) return null;
+    try { q.focus({ preventScroll: true }); } catch { try { q.focus(); } catch { } }
+    return q;
+  }
+  function startDrag(x, y, target) {
+    const b = target?.closest?.('button.key');
     const t = (b?.textContent || '').trim();
     if (!b || t.length !== 1 || !LETTER.test(t)) { drag = null; return; }
-    const f = field();
+    const f = fieldFor();
     if (!f) { drag = null; return; }
     measure();
-    ensureLexicon();
     drag = { field: f, value: f.value, start: f.selectionStart, end: f.selectionEnd, keys: new Set([t]) };
-    path.length = 0; path.push({ x: e.clientX, y: e.clientY });
-  }, true);
-  kbd.addEventListener('pointermove', e => {
+    path.length = 0; path.push({ x, y });
+  }
+  function moveDrag(x, y) {
     if (!drag) return;
-    const p = { x: e.clientX, y: e.clientY }, last = path[path.length - 1];
+    const p = { x, y }, last = path[path.length - 1];
     if (last && dist(last, p) < 2) return;
     path.push(p);
-    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('button.key');
-    const t = (el?.textContent || '').trim();
-    if (t.length === 1 && LETTER.test(t)) drag.keys.add(t);
-  }, true);
-  const finish = () => {
-    if (!drag) return;
-    const d = drag; drag = null;
-    if (path.length < 3 || d.keys.size < 3) return;
-    let len = 0;
-    for (let i = 1; i < path.length; i++) len += dist(path[i - 1], path[i]);
-    if (len < MIN_LEN * pitch) return;
-    const hit = decode(path);
-    if (!hit) return;
-    const f = d.field, s = Math.min(d.start ?? f.value.length, f.value.length), en = Math.min(d.end ?? f.value.length, f.value.length);
-    f.value = d.value.slice(0, s) + hit.word + ' ' + d.value.slice(en);
+    const t = keyAt(x, y);
+    if (t) drag.keys.add(t);
+  }
+  function apply(hit, d) {
+    const f = d.field;
+    let base = d.value;
+    if (f.value !== d.value) {
+      const ins = f.value.length - d.value.length;
+      const at = Math.min(d.start ?? base.length, base.length);
+      const cand = ins > 0 ? f.value.slice(0, at) + f.value.slice(at + ins) : f.value;
+      base = (cand === d.value) ? cand : f.value;
+    }
+    const s = Math.min(d.start ?? base.length, base.length), en = Math.min(d.end ?? base.length, base.length);
+    f.value = base.slice(0, s) + hit.word + ' ' + base.slice(en);
     const caret = s + hit.word.length + 1;
     f.selectionStart = f.selectionEnd = caret;
     f.dispatchEvent(new Event('input', { bubbles: true }));
-  };
-  kbd.addEventListener('pointerup', finish, true);
-  kbd.addEventListener('pointercancel', () => { drag = null; }, true);
+    report('swipe -> ' + hit.word);
+  }
+  function retry(d, tries) {
+    if (tries <= 0) { report('swipe: word list not ready'); return; }
+    setTimeout(() => {
+      const hit = decode(d.path);
+      if (hit) apply(hit, d); else retry(d, tries - 1);
+    }, 300);
+  }
+  function finishDrag() {
+    if (!drag) return;
+    const d = drag; drag = null;
+    d.path = path.slice();
+    if (path.length < 3 || d.keys.size < 3) { report('tap'); return; }
+    let len = 0;
+    for (let i = 1; i < path.length; i++) len += dist(path[i - 1], path[i]);
+    if (len < MIN_LEN * pitch) { report('swipe too short'); return; }
+    const hit = decode(path);
+    if (hit) apply(hit, d);
+    else if (!lex[isHe() ? 'he' : 'en'] || !lex[isHe() ? 'he' : 'en'].length) retry(d, 4);
+    else report('swipe: no match');
+  }
+  function report(msg) {
+    try { if (window.KioskSwipe) window.KioskSwipe.last = msg; document.dispatchEvent(new CustomEvent('kiosk-swipe', { detail: msg })); } catch { }
+  }
+  const st = document.createElement('style');
+  st.textContent = '#kbd,#kbd-rows,.kbd-row,button.key{touch-action:none!important;-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important}html,body{overscroll-behavior:none!important}';
+  document.head.appendChild(st);
+  let sawPointer = false;
+  kbd.addEventListener('pointerdown', e => { sawPointer = true; startDrag(e.clientX, e.clientY, e.target); }, true);
+  kbd.addEventListener('pointermove', e => { moveDrag(e.clientX, e.clientY); }, true);
+  document.addEventListener('pointerup', () => finishDrag(), true);
+  document.addEventListener('pointercancel', () => finishDrag(), true);
+  kbd.addEventListener('touchstart', e => {
+    if (sawPointer) return;
+    const t = e.changedTouches[0]; if (!t) return;
+    startDrag(t.clientX, t.clientY, e.target);
+  }, { capture: true, passive: true });
+  kbd.addEventListener('touchmove', e => {
+    if (sawPointer || !drag) return;
+    const t = e.changedTouches[0]; if (!t) return;
+    if (e.cancelable) e.preventDefault();
+    moveDrag(t.clientX, t.clientY);
+  }, { capture: true, passive: false });
+  document.addEventListener('touchend', () => { if (!sawPointer) finishDrag(); }, { capture: true, passive: true });
+  document.addEventListener('touchcancel', () => { if (!sawPointer) finishDrag(); }, { capture: true, passive: true });
   new MutationObserver(measure).observe(rows, { childList: true });
   addEventListener('resize', measure);
   measure();
