@@ -10,7 +10,7 @@
   const HE_COMMON = 'שלום תורה גמרא חומש משנה הלכה מוסר חסידות קבלה תפילה שבת חג מועד פסח סוכות פורים חנוכה שבועות אבלות נישואין גירושין כשרות עם ישראל ירושלים בית המקדש קרבנות ספר ספרים פירוש ביאור חידושים דרשות שו תשובות הרב רבי ילדים חינוך סיפור סיפורים היסטוריה מוסר השכל אמונה ביטחון תשובה צדקה חסד משפט דינים עדים נדרים מעשרות שמיטה עירוב'.split(/\s+/);
   const isHe = () => kbd.dataset.keyboardLanguage === 'he';
   let centers = new Map(), pitch = 40;
-  const rank = new Map();
+  const rank = new Map(), rankIdx = new Map();
   const sefarim = new Set();
   const words = { en: [], he: [] }, shapeCache = new Map(), built = { en: false, he: false }, building = { en: false, he: false };
   let lastTop = [], lastRanked = [];
@@ -36,12 +36,12 @@
   function seed() {
     if (!words.en.length) {
       const d = DICT.split(' ');
-      words.en = d.concat(EN_DOMAIN, TRANSLIT);
+      words.en = [...new Set(d.concat(EN_DOMAIN, TRANSLIT))];
       for (const w of EN_DOMAIN) sefarim.add(w);
       for (const w of TRANSLIT) sefarim.add(w);
-      d.forEach((w, i) => { if (!rank.has(w)) rank.set(w, i / d.length); });
+      d.forEach((w, i) => { if (!rank.has(w)) { rank.set(w, i / d.length); rankIdx.set(w, i); } });
     }
-    if (!words.he.length) words.he = HE_COMMON.slice();
+    if (!words.he.length) words.he = [...new Set(HE_COMMON)];
   }
   function resample(pts, n) {
     const out = [], segs = [];
@@ -70,8 +70,6 @@
     for (const ch of word) {
       const c = centers.get(ch);
       if (!c) { shapeCache.set(key, null); return null; }
-      const last = pts[pts.length - 1];
-      if (last && Math.abs(last.x - c.x) < 0.5 && Math.abs(last.y - c.y) < 0.5) continue;
       pts.push(c);
     }
     if (pts.length >= 2) { const r = resample(pts, N); if (r) sh = { pts: r.pts, len: r.len }; }
@@ -137,7 +135,7 @@
     }
     return prev[n];
   }
-  const TUNE = { wShape: 0.45, wEnd: 0.10, wDice: 0.40, wCov: 1.00, accept: 1.00, minCov: 0.60, minDice: 0.20, accept2: 0.90, wFreq: 0, boost: 0.05 };
+  const TUNE = { wShape: 0.45, wEnd: 0.10, wDice: 0.40, wCov: 1.00, accept: 1.00, minCov: 0.60, minDice: 0.20, accept2: 0.90, wFreq: 0.12, boost: 0.05 };
   function lcsLen(a, b) {
     const m = a.length, n = b.length;
     if (!m || !n) return 0;
@@ -156,7 +154,8 @@
     const u = resample(path, N);
     if (!u) return null;
     const uLen = u.len / pitch;
-    const seqStr = seq || '';
+    const rawSeq = seq || '';
+    const seqStr = (rawSeq.length && rawSeq.length < uLen * 0.6) ? '' : rawSeq;
     const sLen = seqStr.length;
     const head = seqStr.slice(0, 5), tail = seqStr.slice(-5);
     const cands = [];
@@ -183,7 +182,8 @@
       for (let i = 0; i < N; i++) sum += Math.hypot(u.pts[i].x - sh.pts[i].x, u.pts[i].y - sh.pts[i].y);
       const shape = sum / (N * pitch) + 0.25 * ratio;
       const endT = (Math.hypot(u.pts[0].x - sh.pts[0].x, u.pts[0].y - sh.pts[0].y) + Math.hypot(u.pts[N - 1].x - sh.pts[N - 1].x, u.pts[N - 1].y - sh.pts[N - 1].y)) / (2 * pitch);
-      const total = TUNE.wShape * shape + TUNE.wEnd * endT + TUNE.wDice * (1 - dice) + TUNE.wCov * (1 - cov) + TUNE.wFreq * (rank.get(w) ?? 0.6) - TUNE.boost * (sefarim.has(w) ? 1 : 0);
+      const shortPen = 0.06 * Math.max(0, uLen - w.length) / Math.max(uLen, 1);
+      const total = TUNE.wShape * shape + TUNE.wEnd * endT + TUNE.wDice * (1 - dice) + TUNE.wCov * (1 - cov) + shortPen + TUNE.wFreq * (Math.log10((rank.get(w) ?? 0.5) * 10000 + 2) / 4) - TUNE.boost * (sefarim.has(w) ? 1 : 0);
       ranked.push({ word: w, score: total, shape, dice, cov });
     }
     if (!ranked.length || (ranked.length && Math.min(...ranked.map(r => r.score)) > TUNE.accept)) {
@@ -191,14 +191,14 @@
       for (const w of list) {
         const L = w.length;
         if (L < 2) continue;
-        if (sLen && Math.abs(L - sLen) > Math.max(3, sLen * 0.7)) continue;
+        if (sLen && Math.abs(L - sLen) > Math.max(4, sLen * 0.9)) continue;
         const sh = shapeFor(w);
         if (!sh) continue;
         const lenP = sh.len / pitch, ratio = Math.abs(lenP - uLen) / Math.max(lenP, uLen, 0.001);
         if (ratio > 0.7) continue;
         let sum = 0;
         for (let i = 0; i < N; i++) sum += Math.hypot(u.pts[i].x - sh.pts[i].x, u.pts[i].y - sh.pts[i].y);
-        shapeOnly.push({ word: w, score: sum / (N * pitch) + 0.25 * ratio + TUNE.wFreq * (rank.get(w) ?? 0.6) - TUNE.boost * (sefarim.has(w) ? 1 : 0) });
+        shapeOnly.push({ word: w, score: sum / (N * pitch) + 0.25 * ratio + TUNE.wFreq * (Math.log10((rank.get(w) ?? 0.5) * 10000 + 2) / 4) - TUNE.boost * (sefarim.has(w) ? 1 : 0) });
       }
       if (shapeOnly.length) {
         shapeOnly.sort((a, b) => a.score - b.score);
@@ -209,6 +209,14 @@
       if (!ranked.length) return null;
     }
     ranked.sort((a, b) => a.score - b.score);
+    const best0 = ranked[0];
+    const near = ranked.filter(r => r.score <= best0.score + 0.12).slice(0, 6);
+    let pick = best0;
+    for (const r of near) {
+      const rr = rankIdx.has(r.word) ? rankIdx.get(r.word) : 9999, pr = rankIdx.has(pick.word) ? rankIdx.get(pick.word) : 9999;
+      if (rr < pr * 0.6) pick = r;
+    }
+    if (pick !== best0) { ranked.splice(ranked.indexOf(pick), 1); ranked.unshift(pick); }
     lastRanked = ranked.slice(0, 20).map(r => r.word);
     lastTop = ranked.slice(0, 4).map(r => r.word + ' ' + r.score.toFixed(2) + '/c' + r.cov.toFixed(2) + '/d' + r.dice.toFixed(2));
     const best = ranked[0];
@@ -227,6 +235,7 @@
   }
   sizeCanvas();
   addEventListener('resize', sizeCanvas);
+  if (window.visualViewport) { visualViewport.addEventListener('resize', measure); visualViewport.addEventListener('scroll', measure); }
   function drawTrail() {
     if (!ctx) return;
     ctx.clearRect(0, 0, innerWidth, innerHeight);
@@ -386,7 +395,11 @@
   document.head.appendChild(st);
   let sawPointer = false;
   kbd.addEventListener('pointerdown', e => { sawPointer = true; startDrag(e.clientX, e.clientY, e.target); }, true);
-  kbd.addEventListener('pointermove', e => { moveDrag(e.clientX, e.clientY); }, true);
+  kbd.addEventListener('pointermove', e => {
+    const evs = (e.getCoalescedEvents ? e.getCoalescedEvents() : null);
+    if (evs && evs.length) { for (const ce of evs) moveDrag(ce.clientX, ce.clientY); }
+    else moveDrag(e.clientX, e.clientY);
+  }, true);
   document.addEventListener('pointerup', () => finishDrag(), true);
   document.addEventListener('pointercancel', () => finishDrag(), true);
   kbd.addEventListener('touchstart', e => {
