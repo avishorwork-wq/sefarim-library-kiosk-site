@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Swipe check</title>
+<style>
+html,body{margin:0;font:16px/1.4 Arial,sans-serif;background:#111;color:#eee;overscroll-behavior:none}
+#prompt{margin:10px 12px;font:700 20px/1.3 Arial,sans-serif;color:#7CFC00}
+#hint{margin:0 12px 8px;font-size:13px;color:#aaa}
+#query{width:calc(100% - 24px);margin:0 12px;font-size:22px;padding:10px;border-radius:8px;border:1px solid #555;background:#fff;color:#000}
+#kbd{margin:8px 6px}.kbd-row{display:flex;justify-content:center;gap:4px;margin:4px 0}
+button.key{flex:1 1 0;max-width:54px;height:52px;font-size:20px;border-radius:8px;border:1px solid #444;background:#2a2a2a;color:#fff}
+#result{display:none;margin:10px 12px;padding:10px;background:#000;color:#7CFC00;font:12px/1.45 monospace;white-space:pre-wrap;word-break:break-all}
+#copy{display:none;margin:0 12px 12px;padding:12px 18px;font:600 17px Arial;border-radius:10px;border:0;background:#2f6fdd;color:#fff}
+#again{display:none;margin:0 12px 12px;padding:10px 14px;font:600 14px Arial;border-radius:8px;border:1px solid #555;background:#222;color:#eee}
+</style></head><body>
+<div id="prompt">Swipe: see</div>
+<div id="hint">Type it with swipes on the letters below. Three words, then one screenshot.</div>
+<input id="query" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false">
+<div id="kbd" data-keyboard-language="en"><div id="kbd-rows"></div></div>
+<pre id="result"></pre>
+<button id="copy">Copy result</button>
+<button id="again">Start over</button>
+<script>
+const WORDS = ['see', 'torah', 'gemara'];
+const rows = document.getElementById('kbd-rows');
+for (const line of ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']) {
+  const r = document.createElement('div'); r.className = 'kbd-row';
+  for (const ch of line) { const b = document.createElement('button'); b.className = 'key'; b.textContent = ch; r.appendChild(b); }
+  rows.appendChild(r);
+}
+const promptEl = document.getElementById('prompt'), q = document.getElementById('query');
+const resEl = document.getElementById('result'), copyBtn = document.getElementById('copy'), againBtn = document.getElementById('again');
+let step = 0, pts = [], out = [];
+const env = () => [innerWidth, innerHeight, devicePixelRatio, Math.round(visualViewport ? visualViewport.height : 0)];
+function render() {
+  if (step < WORDS.length) {
+    promptEl.textContent = 'Swipe: ' + WORDS[step] + '  (' + (step + 1) + ' of ' + WORDS.length + ')';
+    q.value = ''; q.focus();
+  } else {
+    promptEl.textContent = 'Done - screenshot this page or tap Copy';
+    const lines = out.map(o => o.w + ' ' + (o.got === o.w ? 'OK' : '-> ' + (o.got || '-')) + ' | ' + o.v.join('x') + ' | ' + o.n + 'pts | ' + o.t);
+    resEl.textContent = lines.join('\n');
+    resEl.style.display = 'block'; copyBtn.style.display = 'inline-block'; againBtn.style.display = 'inline-block';
+  }
+}
+document.addEventListener('pointerdown', e => {
+  pts = [];
+  if (e.target.closest && e.target.closest('button.key')) pts.push({ x: e.clientX, y: e.clientY });
+}, true);
+document.addEventListener('pointermove', e => { if (pts.length) pts.push({ x: e.clientX, y: e.clientY }); }, true);
+document.addEventListener('pointerup', e => { if (pts.length) pts.push({ x: e.clientX, y: e.clientY }); }, true);
+document.addEventListener('kiosk-swipe', () => {
+  if (step >= WORDS.length) return;
+  const got = (q.value || '').trim().split(/\s+/).pop() || '';
+  out.push({ w: WORDS[step], got, v: env(), n: pts.length, t: pts.map(p => Math.round(p.x) + ',' + Math.round(p.y)).join(';') });
+  step++;
+  setTimeout(render, 220);
+});
+copyBtn.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(resEl.textContent); copyBtn.textContent = 'Copied'; }
+  catch { const r = document.createRange(); r.selectNode(resEl); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+});
+againBtn.addEventListener('click', () => {
+  step = 0; out = []; resEl.style.display = 'none'; copyBtn.style.display = 'none'; againBtn.style.display = 'none'; copyBtn.textContent = 'Copy result'; render();
+});
+render();
+</script>
+<script src="./54-swipe-typing.js?v=capture2"></script>
+</body></html>
