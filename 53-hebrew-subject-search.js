@@ -27,7 +27,7 @@
     'agriculture':['agricultural mitzvot','mitzvot of the land','laws of tithes','מצוות התלויות בארץ','תרומות ומעשרות','מצוות הארץ'], 'shemittah':['shemittah','shmita','shemita','sabbatical year','שמיטה','השמיטה'],
     'charity':['charity','tzedakah','maaser kesafim','צדקה','מעשר כספים'], 'ribbit':['ribbit','ribis','interest on loans','usury','ריבית','רבית'],
     'civil-law':['jewish civil law','business halacha','monetary law','choshen mishpat','property law','חושן משפט','דיני ממונות','דיני ממון','משפט עברי'],
-    'temple':['beit hamikdash','beis hamikdash','temple service','korbanot','korbanos','korbanot laws','בית המקדש','קורבנות','קרבנות'],
+    'temple':['beit hamikdash','beis hamikdash','temple','the temple','holy temple','second temple','temple service','korbanot','korbanos','korbanot laws','בית המקדש','המקדש','קורבנות','קרבנות'],
     'medical-halakha':['medical halacha','medical ethics','jewish medical ethics','medical halakha','הלכה ורפואה','רפואה והלכה'], 'mourning':['aveilut','aveilus','jewish mourning','mourning','אבלות','אבילות'],
     'family-purity':['family purity','taharat hamishpacha','niddah','nidda','mikveh','mikvah','טהרת המשפחה','טהרת הבית','נידה','נדה','מקווה','מקוואות'],
     'kashrut':['kashrut','kashrus','kosher','kashruth','kosher kitchen','keeping kosher','כשרות','איסור והיתר','הכשרת כלים','הגעלת כלים'],
@@ -37,7 +37,7 @@
     'minhag':['minhag','minhagim','jewish customs','מנהגים','מנהגי ישראל'],
     'mussar':['mussar','musar','character development','מוסר','ספרי מוסר','תיקון המידות'], 'thought':['jewish thought','jewish philosophy','hashkafa','מחשבת ישראל','השקפה'],
     'chasidut':['chassidus','hasidut','hasidic thought','חסידות'], 'kabbalah':['kabbalah','jewish mysticism','קבלה'], 'teshuva':['repentance','doing teshuva','ימי תשובה','חזרה בתשובה'],
-    'bible-text':['masorah','masora','masoretic text','torah text variants','masoretic notes','מסורה','נוסח המקרא','ניקוד המקרא'], 'talmud-study-method':['pilpul','lamdus','lomdus','talmudic reasoning','פלפול','למדנות'], 'vows':['laws of vows','laws of oaths','halacha of vows','הלכות נדרים','דיני נדרים','נדרים ושבועות'], 'marriage-law':['marriage law','jewish marriage law','even haezer','אבן העזר','הלכות קידושין','דיני קידושין'], 'derashot':['sermons','derashot','droshos','דרשות'], 'history':['jewish history','תולדות עם ישראל'], 'biography':['biography','ביוגרפיה'], 'reference':['encyclopedia','אנציקלופדיה'],
+    'bible-text':['masorah','masora','masoretic text','torah text variants','masoretic notes','מסורה','נוסח המקרא','ניקוד המקרא'], 'talmud-study-method':['pilpul','lamdus','lomdus','talmudic reasoning','פלפול','למדנות'], 'vows':['laws of vows','laws of oaths','halacha of vows','הלכות נדרים','דיני נדרים','נדרים ושבועות'], 'marriage-law':['marriage law','jewish marriage law','even haezer','אבן העזר','הלכות קידושין','דיני קידושין'], 'divorce-law':['divorce','divorce law','divorce procedure','laws of divorce','גירושין','גט','הלכות גט','סדר הגט','דיני גירושין'], 'halitzah-law':['halitzah','chalitzah','חליצה','סדר החליצה','דיני חליצה'], 'derashot':['sermons','derashot','droshos','דרשות'], 'history':['jewish history','תולדות עם ישראל'], 'biography':['biography','ביוגרפיה'], 'reference':['encyclopedia','אנציקלופדיה'],
   };
   const tract = {
     'berakhot':['berakhot','brachot','brachos','berachos','berachot','berachoth','ברכות'], 'shabbat':['shabbat','shabbos','שבת'],'pesachim':['pesachim','פסחים'], 'eruvin':['eruvin','עירובין'], 'yoma':['yoma','יומא'],
