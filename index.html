@@ -2258,7 +2258,15 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         gridCache = { key, map, ox: minX, oy: minY, w: unit };
         return gridCache;
       }
-      const letterOf = el => { const t = el && el.textContent; return t && t.length === 1 ? t : null; };
+      /* a swipe letter is a plain one-character key. The action keys (shift, erase, the
+         symbol toggle and the search/return key, whose label is a single glyph) must fall
+         through to the kiosk's own handler, or a tap on Search types a glyph instead of
+         running the search. */
+      const letterOf = el => {
+        if (!el || !el.classList || el.classList.contains('action')) return null;
+        const t = el.textContent;
+        return t && t.length === 1 ? t : null;
+      };
       const point = (e) => ({ x: e.clientX, y: e.clientY });
       const toUnit = (path, lang) => { const g = grid(lang); return path.map(q => ({ x: (q.x - g.ox) / g.w, y: (q.y - g.oy) / g.w })); };
       /* trail: drawn only while a finger is down, over the keys, then removed.
