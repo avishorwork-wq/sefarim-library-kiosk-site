@@ -2263,7 +2263,7 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
       const toUnit = (path, lang) => { const g = grid(lang); return path.map(q => ({ x: (q.x - g.ox) / g.w, y: (q.y - g.oy) / g.w })); };
       /* trail: drawn only while a finger is down, over the keys, then removed.
          No key, layout or CSS of the keyboard is touched. */
-      let trailCv = null, trailCtx = null;
+      let trailCv = null, trailCtx = null, lastBox = null, drawPending = false;
       function trailStart() {
         if (!trailCv) {
           trailCv = document.createElement('canvas');
@@ -2271,12 +2271,14 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
           trailCv.style.cssText = 'position:fixed;pointer-events:none;z-index:60;left:0;top:0;width:100vw;height:100vh;';
           document.body.appendChild(trailCv);
         }
-        const d = Math.max(2, window.devicePixelRatio || 1);
-        trailCv.width = innerWidth * d;
-        trailCv.height = innerHeight * d;
+        /* 2x is plenty and a 3x backing store is what makes a tablet crawl */
+        const d = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+        const w = Math.round(innerWidth * d), h = Math.round(innerHeight * d);
+        if (trailCv.width !== w || trailCv.height !== h) { trailCv.width = w; trailCv.height = h; }
         trailCtx = trailCv.getContext('2d');
         trailCtx.setTransform(d, 0, 0, d, 0, 0);
         trailCtx.clearRect(0, 0, innerWidth, innerHeight);
+        lastBox = null;
       }
       const keyWidthGuess = () => { const el = kbd.querySelector('.key'); return (el && el.getBoundingClientRect().width) || 44; };
       /* A finger arrives bunched where it slows and it hairpins at reversals. Resample at a
@@ -2326,23 +2328,33 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
          no fingertip dot, so there is nothing to bulge where the path doubles back. */
       function trailDraw(path, colour) {
         if (!trailCtx) return;
-        trailCtx.clearRect(0, 0, innerWidth, innerHeight);
         if (path.length < 2) return;
-        let pts = smoothPath(thinAndSmooth(path, Math.max(5, keyWidthGuess() * 0.14)), 18);
+        const keyW = keyWidthGuess();
+        const width = keyW * 0.30;                       // thin ribbon
+        let pts = smoothPath(thinAndSmooth(path, Math.max(5, keyW * 0.16)), 16);
         /* the oldest stretch of the path is dropped rather than drawn and faded: the trail is
            consumed behind the finger, so there is never a pale stub sitting where it began */
-        if (pts.length > 24) pts = pts.slice(Math.round(pts.length * 0.06));
+        if (pts.length > 24) pts = pts.slice(Math.round(pts.length * 0.08));
+        /* the first samples of a stroke jitter, and a curl there reads as a bend in the
+           ribbon: the first few points are laid on a straight lead-in behind the path */
+        if (pts.length > 10) {
+          const a = pts[4], b = pts[6];
+          let dx = b.x - a.x, dy = b.y - a.y;
+          const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+          for (let i = 0; i < 4; i++) { const t = (i - 4) * 2; pts[i] = { x: a.x + dx * t, y: a.y + dy * t }; }
+        }
+        /* a long swipe keeps at most 80 points: past that the eye cannot see the difference
+           and every extra point costs a quad, a normal and a disc */
+        if (pts.length > 80) {
+          const step = Math.ceil(pts.length / 80), dec = [];
+          for (let i = 0; i < pts.length; i += step) dec.push(pts[i]);
+          const lastPt = pts[pts.length - 1];
+          if (dec[dec.length - 1] !== lastPt) dec.push(lastPt);
+          pts = dec;
+        }
         const n = pts.length;
-        const keyEl = kbd.querySelector('.key');
-        const keyW = (keyEl && keyEl.getBoundingClientRect().width) || 44;
-        const width = keyW * 0.46;
-        const tail = pts[0], head = pts[n - 1];
-        const c = colour || '#2793d3';
+        if (n < 2) return;
 
-        /* Build the ribbon as one filled band: a quad per segment, all filled in one go with
-           the solid colour, so neighbouring pieces cannot show a seam or a step, and the
-           half-width is a smooth function of position along the path. The tail thins to
-           about a third of the body width, keeping a rounded end. */
         const half = [];
         const taper = 0.24;                      // the fading stretch thins to a third
         for (let i = 0; i < n; i++) {
@@ -2356,9 +2368,25 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
           const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
           normals.push({ x: -dy / len, y: dx / len });
         }
+        /* the band's own box: only this much canvas is cleared and masked, never the screen */
+        let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+        for (let i = 0; i < n; i++) {
+          const h = half[i] + 2;
+          if (pts[i].x - h < bx0) bx0 = pts[i].x - h;
+          if (pts[i].y - h < by0) by0 = pts[i].y - h;
+          if (pts[i].x + h > bx1) bx1 = pts[i].x + h;
+          if (pts[i].y + h > by1) by1 = pts[i].y + h;
+        }
+        const cx = Math.max(0, Math.floor(Math.min(bx0, lastBox ? lastBox[0] : bx0)));
+        const cy = Math.max(0, Math.floor(Math.min(by0, lastBox ? lastBox[1] : by0)));
+        const cw = Math.min(innerWidth, Math.ceil(Math.max(bx1, lastBox ? lastBox[2] : bx1))) - cx;
+        const ch = Math.min(innerHeight, Math.ceil(Math.max(by1, lastBox ? lastBox[3] : by1))) - cy;
+        if (cw > 0 && ch > 0) trailCtx.clearRect(cx, cy, cw, ch);
+        lastBox = [bx0, by0, bx1, by1];
+
         trailCtx.globalAlpha = 1;
         trailCtx.globalCompositeOperation = 'source-over';
-        trailCtx.fillStyle = c;
+        trailCtx.fillStyle = colour || '#2793d3';
         trailCtx.beginPath();
         for (let i = 0; i < n - 1; i++) {
           const p1 = pts[i], p2 = pts[i + 1], n1 = normals[i], n2 = normals[i + 1], h1 = half[i], h2 = half[i + 1];
@@ -2368,18 +2396,22 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
           trailCtx.lineTo(p1.x + n1.x * h1, p1.y + n1.y * h1);
           trailCtx.closePath();
         }
-        /* a disc at every point: the outline becomes the offset of the path with round joins,
-           so a sharp turn shows a rounded elbow instead of a cut corner */
-        for (let i = 0; i < n; i++) {
+        trailCtx.moveTo(pts[0].x + half[0], pts[0].y);
+        trailCtx.arc(pts[0].x, pts[0].y, half[0], 0, Math.PI * 2);
+        trailCtx.moveTo(pts[n - 1].x + half[n - 1], pts[n - 1].y);
+        trailCtx.arc(pts[n - 1].x, pts[n - 1].y, half[n - 1], 0, Math.PI * 2);
+        /* a disc at every point: the outline is then the offset of the path with round joins,
+           so a bend shows a rounded elbow instead of a cut corner. The point count is capped
+           above, so this stays cheap. */
+        for (let i = 1; i < n - 1; i++) {
           trailCtx.moveTo(pts[i].x + half[i], pts[i].y);
           trailCtx.arc(pts[i].x, pts[i].y, half[i], 0, Math.PI * 2);
         }
         trailCtx.fill();
 
-        /* The tail dissolves rather than ending in a pale stub: the whole band is drawn solid,
-           then a single soft mask takes it away in every direction from where the finger
-           started. One smooth mask, so the fade has no seam and no straight cut across a
-           curve the way a linear gradient does. */
+        /* The tail dissolves rather than ending in a pale stub: one soft radial mask centred
+           on where the finger started, painted over the band's box only. */
+        const tail = pts[0];
         let plen = 0;
         for (let i = 1; i < n; i++) plen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
         const R = Math.max(width * 1.6, plen * 0.34);
@@ -2388,10 +2420,9 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         mask.addColorStop(0.34, 'rgba(0,0,0,0.52)');
         mask.addColorStop(0.60, 'rgba(0,0,0,0.88)');
         mask.addColorStop(0.80, 'rgba(0,0,0,1)');
-        mask.addColorStop(1, 'rgba(0,0,0,1)');
         trailCtx.globalCompositeOperation = 'destination-in';
         trailCtx.fillStyle = mask;
-        trailCtx.fillRect(0, 0, innerWidth, innerHeight);
+        if (cw > 0 && ch > 0) trailCtx.fillRect(cx, cy, cw, ch);
         trailCtx.globalCompositeOperation = 'source-over';
       }
       function hexA(col, a) {
@@ -2413,12 +2444,13 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         if (!trailCtx) return;
         const ctx = trailCtx;
         let a = 1;
+        const box = lastBox;
         const step = () => {
           a -= 0.09;
-          if (a <= 0) { ctx.clearRect(0, 0, innerWidth, innerHeight); return; }
+          if (a <= 0 || !box) { ctx.clearRect(0, 0, innerWidth, innerHeight); lastBox = null; return; }
           ctx.globalCompositeOperation = 'destination-out';
           ctx.fillStyle = 'rgba(0,0,0,0.12)';
-          ctx.fillRect(0, 0, innerWidth, innerHeight);
+          ctx.fillRect(box[0] - 2, box[1] - 2, box[2] - box[0] + 4, box[3] - box[1] + 4);
           ctx.globalCompositeOperation = 'source-over';
           requestAnimationFrame(step);
         };
@@ -2453,7 +2485,12 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
           const last = down.path[down.path.length - 1];
           if (dist(p, last) > 1.5) { down.path.push(p); down.moved = true; added = true; }
         }
-        if (added) trailDraw(down.path, opts.trailColour);
+        /* one draw per animation frame: a fast finger fires many events per frame and each
+           draw is the whole band, so drawing per event is what makes the trail lag behind */
+        if (added && !drawPending) {
+          drawPending = true;
+          requestAnimationFrame(() => { drawPending = false; if (down) trailDraw(down.path, opts.trailColour); });
+        }
       }, true);
       kbd.addEventListener('pointerup', e => {
         if (!down) return;
@@ -2466,9 +2503,11 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         if (!best.length) return;
         e.preventDefault(); e.stopPropagation();
         const t = d.target, before = t.selectionStart ?? t.value.length;
-        insert(best[0]);
-        /* only the most recent swiped word gets whole-word delete */
-        Swipe.spans = [{ field: t, start: before, end: before + best[0].length, word: best[0] }];
+        /* a swiped word is followed by a space, so the next word starts clean; the space
+           belongs to the word, so one backspace takes both (Gboard does the same) */
+        const typed = best[0] + ' ';
+        insert(typed);
+        Swipe.spans = [{ field: t, start: before, end: before + typed.length, word: best[0] }];
       }, true);
       kbd.addEventListener('pointercancel', () => { down = null; trailEnd(); }, true);
 
