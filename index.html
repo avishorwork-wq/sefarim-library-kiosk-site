@@ -2185,6 +2185,346 @@ html[dir=rtl] .browse-title>strong,html[dir=rtl] article .book-heading h2,html[d
 document.addEventListener('contextmenu',e=>{const t=e.target;if(t&&t.closest&&t.closest('input,textarea'))e.preventDefault()},true);
 document.addEventListener('selectionchange',()=>{const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA')&&a.selectionStart!=null&&a.selectionStart!==a.selectionEnd){try{a.setSelectionRange(a.selectionEnd,a.selectionEnd)}catch(_){}}});
 </script>
-<style id="req-one">.req-jump-main[hidden]{display:none!important}</style><script id="req-one-js">(function(){const top=document.querySelector('.req-jump-main'),link=document.getElementById('req-link');if(!top||!link)return;const sync=()=>{top.hidden=link.classList.contains('show')};new MutationObserver(sync).observe(link,{attributes:true,attributeFilter:['class']});sync()})();</script><style id="pad-fix">@media(max-width:600px){.browse-open{grid-template-rows:min-content auto!important}}</style><style id="no-view-btn">#results .book-open{display:none!important}</style><style id="even-gaps">@media(max-width:600px){.browse-title>strong{line-height:1.2!important;min-height:2.4em}.browse-sticker{padding:8px 4px!important}}.browse-title>strong{display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}</style></body></html>
+<style id="req-one">.req-jump-main[hidden]{display:none!important}</style><script id="req-one-js">(function(){const top=document.querySelector('.req-jump-main'),link=document.getElementById('req-link');if(!top||!link)return;const sync=()=>{top.hidden=link.classList.contains('show')};new MutationObserver(sync).observe(link,{attributes:true,attributeFilter:['class']});sync()})();</script><style id="pad-fix">@media(max-width:600px){.browse-open{grid-template-rows:min-content auto!important}}</style><style id="no-view-btn">#results .book-open{display:none!important}</style><style id="even-gaps">@media(max-width:600px){.browse-title>strong{line-height:1.2!important;min-height:2.4em}.browse-sticker{padding:8px 4px!important}}.browse-title>strong{display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}</style>
+<!-- Swipe (glide) typing for the kiosk keyboard. Taps behave exactly as before; a drag
+     across the keys types the word it traces. -->
+<script>/* Kiosk swipe engine: the artifact's decoder, running under the kiosk's own keyboard.
+   No visual change: it adds no keys, no CSS, no layout. It only listens to drags that
+   start on a letter key and end without a tap.
+
+   Behaviour required by Avi (2026-12-28):
+   - a swipe inserts a whole word and marks it, so backspace removes the whole word
+   - typed letters keep single-character backspace
+*/
+(function () {
+  const LAYOUT = { en: ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'], he: ['קראטוןםפ', 'שדגכעיחלךף', 'זסבהנמצתץ'] };
+  const keysFor = l => { const k = {}; LAYOUT[l].forEach((r, y) => { const x0 = (10 - r.length) / 2; [...r].forEach((c, i) => { k[c] = { x: x0 + i + .5, y: (y + .5) * 1.55 }; }); }); return k; };
+  const clean = (w, l) => [...w.toLowerCase()].filter(c => keysFor(l)[c]).join('');
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  function resample(p, n = 48) { const d = [0]; for (let i = 1; i < p.length; i++) d.push(d[i - 1] + dist(p[i - 1], p[i])); const T = d[d.length - 1], o = []; if (!(T > 0)) return null; let j = 1; for (let i = 0; i < n; i++) { const t = T * i / (n - 1); while (j < p.length - 1 && d[j] < t) j++; const a = p[j - 1] || p[0], b = p[j] || p[0], s = d[j] - d[j - 1], f = s ? (t - d[j - 1]) / s : 0; o.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }); } return o; }
+  function shape(p) { const cx = p.reduce((s, q) => s + q.x, 0) / p.length, cy = p.reduce((s, q) => s + q.y, 0) / p.length; const xs = p.map(q => q.x), ys = p.map(q => q.y), m = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1); return p.map(q => ({ x: (q.x - cx) / m, y: (q.y - cy) / m })); }
+  const mean = (a, b) => a.reduce((s, q, i) => s + dist(q, b[i]), 0) / a.length;
+  const cache = new Map();
+  function tpl(c, lang, K) { let t = cache.get(lang + c); if (!t) { K = K || keysFor(lang), p = [...c].filter((x, i, a) => x !== a[i - 1]).map(x => K[x]); if (!p.length || p.some(x => !x)) return null; let len = 0; for (let i = 1; i < p.length; i++) len += dist(p[i - 1], p[i]); const r = p.length > 1 ? resample(p) : null; if (!r) { cache.set(lang + c, null); return null; } t = { a: p[0], z: p[p.length - 1], len, r, s: shape(r) }; cache.set(lang + c, t); } return t; }
+  function decode(path, words, lang, K) {
+    K = K || keysFor(lang);
+    const K2 = K, u = resample(path); if (!u) return [];
+    const us = shape(u), res = [], first = path[0], end = path[path.length - 1];
+    let len = 0; for (let i = 1; i < path.length; i++) len += dist(path[i - 1], path[i]);
+    for (const e of words) {
+      const c = e.c; if (c.length < 2 || dist(first, K[c[0]]) > 1.7 || dist(end, K[c[c.length - 1]]) > 2) continue;
+      const t = tpl(c, lang, K2); if (!t || Math.abs(t.len - len) > 3 + .35 * len) continue;
+      const d = mean(u, t.r) + .6 * mean(us, shape(t.r)) + .3 * dist(first, t.a) + .2 * dist(end, t.z);
+      res.push({ w: e.w, score: d * d / .35 + .22 * Math.log(e.rank + 8) });
+    }
+    return res.sort((a, b) => a.score - b.score).slice(0, 5).map(r => r.w);
+  }
+  function buildWords(list, lang) {
+    const re = lang === 'he' ? /[\u05D0-\u05EA]/ : /[a-z]/i, seen = new Set(), out = [];
+    list.forEach((w, i) => { const cl = clean(w, lang); if (re.test(w) && cl.length > 1 && !seen.has(cl)) { seen.add(cl); out.push({ w, c: cl, rank: i }); } });
+    return out;
+  }
+
+  const Swipe = {
+    /* spans of words inserted by a swipe: {field, start, end} */
+    spans: [],
+    attach(opts) {
+      const { kbd, getTarget, getLang, insert, backspace } = opts;
+      const words = { en: buildWords(opts.words.en || [], 'en'), he: buildWords(opts.words.he || [], 'he') };
+      let down = null;
+      /* the kiosk's keys are drawn at the same grid the decoder expects, so anchor the
+         drag on the first key's own centre and scale by one key's width */
+      /* build the key grid from the kiosk's own keys: one unit = one key width,
+         so a template and a real drag live in exactly the same space */
+      let gridCache = { key: '', map: null, ox: 0, oy: 0, w: 1 };
+      function grid(lang) {
+        const key = lang + ':' + kbd.querySelectorAll('.key').length + ':' + Math.round(kbd.getBoundingClientRect().width) + ':' + Math.round(kbd.getBoundingClientRect().height);
+        if (gridCache.key === key) return gridCache;
+        const raw = [];
+        let w = 0, n = 0;
+        for (const b of kbd.querySelectorAll('.key')) {
+          const t = b.textContent || '';
+          if (t.length !== 1) continue;
+          const r = b.getBoundingClientRect();
+          if (!r.width) continue;
+          raw.push({ t, x: r.x + r.width / 2, y: r.y + r.height / 2 });
+          w += r.width; n++;
+        }
+        if (!raw.length) return gridCache;
+        const unit = w / n;
+        const minX = Math.min(...raw.map(q => q.x)), minY = Math.min(...raw.map(q => q.y));
+        const map = {};
+        for (const q of raw) map[q.t] = { x: (q.x - minX) / unit, y: (q.y - minY) / unit };
+        gridCache = { key, map, ox: minX, oy: minY, w: unit };
+        return gridCache;
+      }
+      const letterOf = el => { const t = el && el.textContent; return t && t.length === 1 ? t : null; };
+      const point = (e) => ({ x: e.clientX, y: e.clientY });
+      const toUnit = (path, lang) => { const g = grid(lang); return path.map(q => ({ x: (q.x - g.ox) / g.w, y: (q.y - g.oy) / g.w })); };
+      /* trail: drawn only while a finger is down, over the keys, then removed.
+         No key, layout or CSS of the keyboard is touched. */
+      let trailCv = null, trailCtx = null;
+      function trailStart() {
+        if (!trailCv) {
+          trailCv = document.createElement('canvas');
+          trailCv.setAttribute('aria-hidden', 'true');
+          trailCv.style.cssText = 'position:fixed;pointer-events:none;z-index:60;left:0;top:0;width:100vw;height:100vh;';
+          document.body.appendChild(trailCv);
+        }
+        const d = Math.max(2, window.devicePixelRatio || 1);
+        trailCv.width = innerWidth * d;
+        trailCv.height = innerHeight * d;
+        trailCtx = trailCv.getContext('2d');
+        trailCtx.setTransform(d, 0, 0, d, 0, 0);
+        trailCtx.clearRect(0, 0, innerWidth, innerHeight);
+      }
+      const keyWidthGuess = () => { const el = kbd.querySelector('.key'); return (el && el.getBoundingClientRect().width) || 44; };
+      /* A finger arrives bunched where it slows and it hairpins at reversals. Resample at a
+         fixed spacing and average with a kernel wider than the ribbon, so the drawn path can
+         never turn tighter than the ribbon is wide - that is what keeps it one clean ribbon
+         instead of a pile of blobs where it doubles back. */
+      function thinAndSmooth(pts, spacing) {
+        if (pts.length < 3) return pts.slice();
+        const gap = spacing || 6;
+        const thin = [pts[0]];
+        for (let i = 1; i < pts.length; i++) {
+          const last = thin[thin.length - 1];
+          if (Math.hypot(pts[i].x - last.x, pts[i].y - last.y) >= gap) thin.push(pts[i]);
+        }
+        if (thin.length < 3) return pts.slice();
+        let out = thin;
+        for (let pass = 0; pass < 3; pass++) {
+          const next = out.slice();
+          for (let i = 4; i < out.length - 4; i++) {
+            let sx = 0, sy = 0;
+            for (let k = -4; k <= 4; k++) { sx += out[i + k].x; sy += out[i + k].y; }
+            next[i] = { x: sx / 9, y: sy / 9 };
+          }
+          out = next;
+        }
+        return out;
+      }
+      /* Catmull-Rom through the finger points: no corners at direction changes */
+      function smoothPath(pts, steps) {
+        if (pts.length < 3) return pts.slice();
+        const out = [];
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+          for (let t = 0; t < steps; t++) {
+            const u = t / steps, u2 = u * u, u3 = u2 * u;
+            out.push({
+              x: 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * u + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u3),
+              y: 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * u + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u3)
+            });
+          }
+        }
+        out.push(pts[pts.length - 1]);
+        return out;
+      }
+      /* one uniform ribbon: a single stroke of constant width over the smoothed path,
+         with the tail fading through a gradient along the stroke. No stacked strokes,
+         no fingertip dot, so there is nothing to bulge where the path doubles back. */
+      function trailDraw(path, colour) {
+        if (!trailCtx) return;
+        trailCtx.clearRect(0, 0, innerWidth, innerHeight);
+        if (path.length < 2) return;
+        let pts = smoothPath(thinAndSmooth(path, Math.max(5, keyWidthGuess() * 0.14)), 18);
+        /* the oldest stretch of the path is dropped rather than drawn and faded: the trail is
+           consumed behind the finger, so there is never a pale stub sitting where it began */
+        if (pts.length > 24) pts = pts.slice(Math.round(pts.length * 0.06));
+        const n = pts.length;
+        const keyEl = kbd.querySelector('.key');
+        const keyW = (keyEl && keyEl.getBoundingClientRect().width) || 44;
+        const width = keyW * 0.46;
+        const tail = pts[0], head = pts[n - 1];
+        const c = colour || '#2793d3';
+
+        /* Build the ribbon as one filled band: a quad per segment, all filled in one go with
+           the solid colour, so neighbouring pieces cannot show a seam or a step, and the
+           half-width is a smooth function of position along the path. The tail thins to
+           about a third of the body width, keeping a rounded end. */
+        const half = [];
+        const taper = 0.24;                      // the fading stretch thins to a third
+        for (let i = 0; i < n; i++) {
+          const t = i / (n - 1);
+          const f = t < taper ? (0.34 + 0.66 * Math.pow(t / taper, 0.85)) : 1;
+          half.push(width * 0.5 * f);
+        }
+        const normals = [];
+        for (let i = 0; i < n; i++) {
+          const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+          const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+          normals.push({ x: -dy / len, y: dx / len });
+        }
+        trailCtx.globalAlpha = 1;
+        trailCtx.globalCompositeOperation = 'source-over';
+        trailCtx.fillStyle = c;
+        trailCtx.beginPath();
+        for (let i = 0; i < n - 1; i++) {
+          const p1 = pts[i], p2 = pts[i + 1], n1 = normals[i], n2 = normals[i + 1], h1 = half[i], h2 = half[i + 1];
+          trailCtx.moveTo(p1.x - n1.x * h1, p1.y - n1.y * h1);
+          trailCtx.lineTo(p2.x - n2.x * h2, p2.y - n2.y * h2);
+          trailCtx.lineTo(p2.x + n2.x * h2, p2.y + n2.y * h2);
+          trailCtx.lineTo(p1.x + n1.x * h1, p1.y + n1.y * h1);
+          trailCtx.closePath();
+        }
+        /* a disc at every point: the outline becomes the offset of the path with round joins,
+           so a sharp turn shows a rounded elbow instead of a cut corner */
+        for (let i = 0; i < n; i++) {
+          trailCtx.moveTo(pts[i].x + half[i], pts[i].y);
+          trailCtx.arc(pts[i].x, pts[i].y, half[i], 0, Math.PI * 2);
+        }
+        trailCtx.fill();
+
+        /* The tail dissolves rather than ending in a pale stub: the whole band is drawn solid,
+           then a single soft mask takes it away in every direction from where the finger
+           started. One smooth mask, so the fade has no seam and no straight cut across a
+           curve the way a linear gradient does. */
+        let plen = 0;
+        for (let i = 1; i < n; i++) plen += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        const R = Math.max(width * 1.6, plen * 0.34);
+        const mask = trailCtx.createRadialGradient(tail.x, tail.y, 0, tail.x, tail.y, R);
+        mask.addColorStop(0, 'rgba(0,0,0,0)');
+        mask.addColorStop(0.34, 'rgba(0,0,0,0.52)');
+        mask.addColorStop(0.60, 'rgba(0,0,0,0.88)');
+        mask.addColorStop(0.80, 'rgba(0,0,0,1)');
+        mask.addColorStop(1, 'rgba(0,0,0,1)');
+        trailCtx.globalCompositeOperation = 'destination-in';
+        trailCtx.fillStyle = mask;
+        trailCtx.fillRect(0, 0, innerWidth, innerHeight);
+        trailCtx.globalCompositeOperation = 'source-over';
+      }
+      function hexA(col, a) {
+        let r = 39, g = 147, b = 211;
+        if (col && col.charAt(0) === '#') {
+          const h = col.slice(1);
+          r = parseInt(h.slice(0, 2), 16); g = parseInt(h.slice(2, 4), 16); b = parseInt(h.slice(4, 6), 16);
+        } else if (col) {
+          const m = col.match(/rgba?\(([^)]+)\)/);
+          if (m) {
+            const parts = m[1].split(',').map(x => parseFloat(x));
+            r = parts[0]; g = parts[1]; b = parts[2];
+          }
+        }
+        if ([r, g, b].some(v => isNaN(v))) { r = 39; g = 147; b = 211; }
+        return 'rgba(' + Math.round(r) + ',' + Math.round(g) + ',' + Math.round(b) + ',' + a + ')';
+      }
+      function trailEnd() {
+        if (!trailCtx) return;
+        const ctx = trailCtx;
+        let a = 1;
+        const step = () => {
+          a -= 0.09;
+          if (a <= 0) { ctx.clearRect(0, 0, innerWidth, innerHeight); return; }
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.fillStyle = 'rgba(0,0,0,0.12)';
+          ctx.fillRect(0, 0, innerWidth, innerHeight);
+          ctx.globalCompositeOperation = 'source-over';
+          requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
+      /* a finger dragging across the keys must not be read as a page pan: without this the
+         browser starts a scroll gesture and cancels the swipe mid-stroke */
+      if (kbd.style.touchAction !== 'none') kbd.style.touchAction = 'none';
+      kbd.addEventListener('pointerdown', e => {
+        const el = e.target.closest && e.target.closest('.key');
+        const ch = letterOf(el);
+        const target = getTarget();
+        if (!ch || !target) { down = null; return; }
+        const rect = kbd.getBoundingClientRect();
+        /* the key's own handler inserts this letter on pointerdown; remember it so a
+           drag can take it back before the swiped word goes in */
+        down = { el, rect, path: [point(e)], target, moved: false, firstChar: ch,
+                 caret: target.selectionStart ?? target.value.length };
+        /* hold the key's own insert until we know this is a tap, not a swipe */
+        e.preventDefault(); e.stopPropagation();
+        trailStart(rect);
+      }, true);
+      kbd.addEventListener('pointermove', e => {
+        if (!down) return;
+        /* a fast finger arrives as several samples per event; use them all, the decoder
+           needs the shape of the stroke, not one point per frame */
+        let list = [e];
+        if (e.getCoalescedEvents) { const c = e.getCoalescedEvents(); if (c && c.length) list = c; }
+        let added = false;
+        for (let i = 0; i < list.length; i++) {
+          const p = point(list[i]);
+          const last = down.path[down.path.length - 1];
+          if (dist(p, last) > 1.5) { down.path.push(p); down.moved = true; added = true; }
+        }
+        if (added) trailDraw(down.path, opts.trailColour);
+      }, true);
+      kbd.addEventListener('pointerup', e => {
+        if (!down) return;
+        const d = down; down = null; trailEnd();
+        if (!d.moved || d.path.length < 4) { insert(d.firstChar); return; }   // a tap: type the letter
+        const lang = getLang();
+        const path = toUnit(d.path, lang);
+        const g = grid(lang);
+        const best = decode(path, words[lang] || [], lang, g.map);
+        if (!best.length) return;
+        e.preventDefault(); e.stopPropagation();
+        const t = d.target, before = t.selectionStart ?? t.value.length;
+        insert(best[0]);
+        /* only the most recent swiped word gets whole-word delete */
+        Swipe.spans = [{ field: t, start: before, end: before + best[0].length, word: best[0] }];
+      }, true);
+      kbd.addEventListener('pointercancel', () => { down = null; trailEnd(); }, true);
+
+      /* whole-word delete for a word that arrived by swipe, single delete otherwise */
+      Swipe.backspaceFor = field => {
+        const caret = field.selectionStart ?? field.value.length;
+        const sel = field.selectionEnd ?? caret;
+        if (caret !== sel) { backspace(); Swipe.dropStale(field); return 'selection'; }
+        const span = Swipe.spans.find(s => s.field === field && s.end === caret && s.start < s.end);
+        if (!span) { backspace(); Swipe.dropStale(field); return 'char'; }
+        field.value = field.value.slice(0, span.start) + field.value.slice(span.end);
+        field.selectionStart = field.selectionEnd = span.start;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        Swipe.spans = Swipe.spans.filter(s => s !== span);
+        return 'word';
+      };
+      /* anything typed by hand invalidates swipe spans at or after the caret */
+      Swipe.noteTyped = field => { Swipe.spans = []; };
+      Swipe.dropStale = field => { Swipe.spans = Swipe.spans.filter(s => s.field !== field || s.end <= (field.selectionStart ?? 0)); };
+      Swipe._debug = { grid, decode, words, toUnit };
+      return Swipe;
+    },
+  };
+  if (typeof window !== 'undefined') window.KioskSwipe = Swipe;
+  if (typeof module !== 'undefined') module.exports = Swipe;
+})();
+</script>
+<script>
+window.KIOSK_WORDS = {"en":["gemara","gemora","gemarah","gemorra","mishna","mishnah","mishnayos","mishnayot","mishnaic","rashi","rashy","tosafos","tosafot","tosephos","tosfos","rambam","ramban","rashba","ritva","rosh","ran","rif","maharal","maharil","maharsha","maharshal","maharam","chumash","chumosh","chumashim","parsha","parshah","parshas","parshiyos","haftarah","haftora","haftorah","navi","neviim","nevim","nach","tanach","tanakh","tehillim","psalms","mishlei","proverbs","iyov","koheles","kohelet","shir","hashirim","eicha","megillah","megilla","esther","rus","ruth","daniel","ezra","nechemiah","divrei","hayamim","midrash","midrashim","aggadah","agadah","haggadah","hagaddah","zohar","kabbalah","kabala","chassidus","chasidus","mussar","musar","hashkafa","hashkafah","machshava","mahshava","emunah","bitachon","halacha","halachah","halachos","halachot","hilchos","hilchot","dinim","psak","poskim","posek","teshuvos","teshuvot","shailos","sheilos","shaila","sheila","teretz","kasha","kushya","svara","sevara","pilpul","lomdus","sugya","sugyos","daf","yomi","amud","masechta","maseches","mesechta","perek","perokim","siman","seif","se'if","shulchan","aruch","oruch","berurah","brura","chofetz","chaim","mishmeres","shalom","lashon","hara","shemiras","halashon","shmiras","shabbos","shabbas","shabbes","shabbat","shabbosim","yom","tov","yomim","tovim","pesach","pesachim","passover","sukkos","sukkot","succos","shavuos","shavuot","chanukah","chanuka","chanukkah","purim","hashanah","kippur","selichos","selichot","slichos","tefillah","tefillos","tefilos","davening","shacharis","shacharit","mincha","maariv","siddur","siddurim","machzor","machzorim","bentching","birkas","krias","shema","kriat","bracha","brachos","berachos","brocha","beracha","kiddush","havdalah","havdala","besamim","tefillin","tefilin","tzitzis","tzitzit","mezuzah","mezuzos","mezuzot","mikvah","mikveh","niddah","challah","challos","tzedakah","tzedaka","chesed","chessed","teshuva","tshuva","simcha","simchos","seudas","seudah","kumzitz","farbrengen","niggun","zemiros","rebbe","rebbetzin","rebbeim","rabbonim","rov","rav","talmid","talmidim","bochur","bochurim","bachur","yeshiva","yeshivah","kollel","chavrusa","chavruta","shiur","shiurim","seder","hasmoda","beis","medrash","bais","din","yaakov","cheider","cheder","sefer","seforim","sifrei","safer","sefarim","tzaddik","tzadik","tzaddikim","tzadikim","erev","motzei","motzoei","leil","isru","chag","chol","hamoed","sefirah","sefira","omer","lag","baomer","bishvat","tisha","b'av","tishah","bav","tishabav","hamikdash","mikdash","korbon","korban","korbonos","korbanos","mishkan","shechinah","geulah","galus","golus","mashiach","moshiach","techiyas","hameisim","gilgul","neshamah","neshamos","neshama","ruach","kedushah","kedusha","taharah","yiras","shamayim","yirat","avodas","hashem","avodah","gemach","gmach","hachnosas","orchim","bikur","cholim","nichum","aveilim","aveilus","aveilut","kibbud","vaeim","bayis","bayit","chinuch","mechanech","mechaneches","parnassah","parnasa","parnosah","hishtadlus","hashgacha","hashgocha","baal","teshuvah","ger","giyur","geirus","convert","mishpacha","mishpachah","shidduch","shidduchim","chasuna","chasunah","tenaim","vort","levayah","shivah","shiva","sheloshim","yahrtzeit","yahrzeit","kaddish","kel","malei","tefillas","haderech","hagomel","rabbi","the","and","jewish","thought","history","biography","festivals","artscroll","classics","yosef","century","early","torah","moshe","mitzvot","volume","publisher","translation","works","commentary","parashah","meir","david","laws","mesorah","additional","compiler","commentaries","teachings","publications","yisrael","translator","self","shlomo","yitzchak","avraham","editor","with","aryeh","devarim","edition","translated","from","study","for","help","miscellaneous","pirkei","nosson","abraham","eliyahu","yitzchok","ben","contemporary","nachman","based","breslov","shimon","eretz","hirsch","scherman","series","stories","avrohom","dovid","english","hachinuch","rishonim","twerski","vayikra","author","reb","story","avot","yisroel","guide","kaplan","selected","shimshon","source","yalkut","adaptation","life","cohen","haturim","holocaust","living","rosenberg","ovadia","late","press","soloveitchik","hachaim","judaica","rulings","asher","bamidbar","joseph","vol","yehudah","avigdor","collections","menachem","original","raphael","adapted","eliezer","halachic","samson","yehoshua","yehuda","barclay","faith","guidelines","interpersonal","monetary","practical","shmuel","your","elozor","jaeger","miller","soul","world","anthology","tzvi","you","zalman","aharon","avos","deutsch","divine","judaism","unverified","writings","yechiel","anonymous","bereishis","biblical","ethics","issues","mordechai","our","prayer","stern","hanoch","heart","introduction","only","shemot","talmud","underlying","zlotowitz","zvi","archaeology","book","dov","his","ibn","kook","rabbeinu","reuven","teller","zelig","bereshit","besser","compiled","contributor","elucidation","exact","finkelman","ginsburg","great","israel","marriage","munk","pliskin","shemos","weiss","aaron","akiva","avi","contributors","edited","family","haim","halevi","harav","insights","kashrut","krohn","leib","levi","nation","paysach","rosenblum","through","wisdom","alter","attar","davis","emes","essays","fundamentals","hakohen","justice","kanievsky","let","ohr","onkelos","redemption","set","sholom","sofer","spero","studies","berel","bergman","bunim","feuer","full","hebrew","kagan","kitzur","luzzatto","mendel","nachmani","nachmanides","nisson","owned","part","ramchal","schachter","sfas","sutton","touger","wein","why","wolpin","zera","zev","all","annotation","ashear","baruch","beinish","birnbaum","collected","ephraim","feldheim","fire","frand","gold","lichtman","light","man","noach","noson","pinchas","power","presentation","purity","schwab","science","seltzer","tatz","treasury","vilna","weinberg","zamir","zechariah","adapter","alexander","days","doron","editors","elie","feinstein","fendel","gaon","greatness","heritage","journey","katz","kesuvim","learning","lectures","leibowitz","lights","maggid","meller","modern","other","prophets","schwartz","selection","sforno","speaks","that","them","time","what's","work","aleinu","berura","binyomin","brisker","carlebach","chasam","chassidic","classic","day","eli","forst","hershel","institute","isaac","ish","ketuvim","lessons","matis","michael","michoel","multiple","nechama","not","observer","parables","pinchos","revolution","rimon","roshei","steinsaltz","timeless","weekly","wolfson","yechezkel","yissocher","yonah","yonoson","adin","annotated","articles","avie","bam","bogomilsky","bonchek","boruch","building","call","children","city","coming","credit","doniel","editing","eider","finkel","genesis","goldwurm","heaven","hersh","hidden","hillel","how","illustrated","later","leff","letter","maimonides","making","master","more","nefesh","new","night","overview","papo","pele","pincus","rakeffet","shall","shloimy","speak","truth","way","weissman","wineberg","yoeitz","zilberstein","allan","aramaic","ari","azoulay","bereshis","beyond","bothering","brody","chait","chazon","compilation","cross","culi","customs","daily","derech","dickman","eisemann","even","gateway","god","goodman","greenwald","heimowitz","interlinear","joel","jonathan","kamenetzky","kasnett","kitov","kornbluth","l'shabei'ach","lichtenstein","linear","lives","loez","marcus","metsudah","naftali","natan","nebenzahl","nehama","nesivos","nissim","pam","pathway","people","pocket","providence","rabbanim","rabbinic","roads","rothkoff","shai","shapiro","shaul","shraga","sinai","sorotzkin","stone","tales","team","text","three","treasures","trei","understanding","vedibarta","wallach","was","weinberger","wiesenfeld","writer","yerachmiel","yeshayahu","yitzchaki","yoel","yonason","yourself","ziegler","zoren","about","ages","ahron","aiken","angel","answers","aspects","belsky","bible","binyamin","bodner","brisk","challenge","chana","chayim","companion","concise","continuators","counsel","credited","destiny","dodi","don","each","earth","elazar","elias","elimelech","elucidated","emanuel","feldman","fine","frameworks","freedom","friedman","garden","gershon","gift","happiness","harambam","hashana","home","illustrator","inspired","institution","issuing","jacob","jaffa","joshua","just","kahane","kahn","kurtz","lazer","legend","lehmann","leshem","liadi","lieber","likutey","lisa","masters","mayer","meam","meisels","mekhon","melachos","middos","minds","mosheh","nachshoni","nacson","neuberger","neuwirth","noraim","numbers","one","orach","orthodox","out","page","parenting","peace","pelcovitz","perkei","perlmutter","pinto","pollack","prague","print","rabbis","raz","reference","ribiat","role","sacks","schneur","secrets","segal","service","shabbath","shach","shteinman","society","sonnenfeld","sorasky","steps","students","tanya","their","thoughts","times","tradition","travis","trust","tsomet","vary","volozhin","wasserman","ways","weitzman","what","when","wikler","winston","yedidya","yesharim","yonatan","zevin","zomet","abuchatzeira","acharonim","actual","adam","adler","after","again","aleph","along","angels","apisdorf","are","arieh","ariel","arnold","arush","aziz","bachya","benjamin","berezovsky","biderman","blinder","bulman","can","chafetz","chai","chananya","change","character","charles","ciment","collection","contribution","dawn","depth","discussion","rei","ach","hasadeh","fragrant","field","blessings","on","fragrances","slatin","in","survival","kit","anshei","hayil","accordance","sephardic","levy","rosenfeld","tabory","of","respect","reverence","religious","books","feinhandler","eruv","gavriel","bechhofer","shemita","questions","before","be","purified","derashot","dr","lustiger","summaries","hungary","romania","lithuania","poland","lavon","kaliv","center","witness","to","chief","heroic","believe","leibel","leo","zisman","path","ashes","heroes","end","oshry","ive","been","here","sara","yoheved","rigler","last","letters","shish","zwi","bacharach","shoah","perspective","goldstein","co","by","fox","ashrei","rod","staff","barish","go","my","son","war","against","jews","lucy","dawidowicz","thy","brothers","blood","kranzler","burstein","righteous","switzerland","wagner","andreas","fischer","graham","buik","unconquerable","spirit","simon","zuker","gertrude","hirschler","klausenberger","surasky","judah","lifschitz","triumph","tragedy","padowitz","schiff","sperber","responsa","small","miracles","yitta","halberstam","judith","leventhal","gerlitz","schwadron","conversation","schach","experience","hubner","maggids","pathways","richard","greenberg","echoes","visions","shul","rechov","yafo","footsteps","around","table","grandeur","changed","nakar","orange","return","yerushalayim","yehudis","litvak","edge","goldwasser","reflections","rebbes","bromberg","th","elchonon","pillar","ozer","rephael","klugman","guardian","jerusalem","danziger","west","schachnowitz","leftwich","yeruchom","plato","hutner","moses","yoshor","rogachover","dovber","ber","rosenthal","zelda","motele","seraph","an","among","men","novardok","weintraub","shmulevitz","grossman","noble","deeds","silber","dependent","manchester","luminaries","leaders","sunset","rozovsky","voice","michel","personality","gustman","ribnitzer","profile","steipler","words","builders","mashgiach","ezrachi","shulamit","libby","lazewnik","maran","orthodoxy","awakens","victor","geller","reaching","sivan","rahav","usher","yair","weinstock","nine","wanted","minyan","meyer","humility","leadership","miracle","baby","frankenhuis","bernard","revel","schottenstein","promise","shevy","kotzk","heavenly","minsker","gadol","halperin","slonim","bridges","steel","ladders","between","marc","touching","grown","gamliel","shmalo","unbroken","mendelevich","chicken","soup","jack","canfield","mark","hansen","peretz","elkins","solovetchik","mentor","generations","eleff","back","gil","locks","if","higher","stuart","apfel","legacy","cabessa","collaboration","visionary","nota","schiller","eternity","ziemba","mandelbaum","at","any","hour","flashes","hope","landau","lifelines","saphir","nachmans","touched","begins","lamed","vav","tzlotana","barbara","midlo","level","rejoice","splendor","goldschmidt","feast","stein","hasukkot","hoshanot","akdamus","milin","hashavout","shmini","atzeret","simchas","ani","lidodi","vdodi","li","awe","titharu","those","this","gideon","majesty","joy","vedibartem","gedolim","layehudim","haysa","ora","vsimcha","al","hanisim","lamberski","we","ner","mitzvah","vtorah","or","perspectives","four","minim","glatstein","apter","anthologized","festival","wolowelsky","patterns","emanations","sefirat","haomer","trugman","summer","months","adar","forty","lanzer","sefiros","yaacov","haber","sedley","gedalyahu","gibber","gedaliah","schorr","gifts","beacon","lipman","podolsky","spiritual","awakenings","rubin","inspiration","insight","presented","gelbein","chassidish","uri","kaploun","stolper","rinas","friedlander","year","meilich","wolf","celebraye","yamim","sichos","chodesh","elul","levenstein","ryzman","weep","shachter","moadim","adaptor","baav","me","am","calendar","nathan","bushwick","weeks","tremble","moadei","meafeila","lor","seasons","slifkin","vayaged","comments","shiras","lighting","up","march","centuries","mitzrayim","moshaich","yitshak","reiner","peerless","isser","herczeg","gra","as","transmitted","kol","simchat","gedolei","anah","osher","rohr","auerbach","tifereth","mechel","sefardic","rachmanov","shternbuch","sternbuch","abarbanel","bondage","waters","shiloach","talks","paths","suchard","massa","samuel","eisenbach","lehrman","betsalel","naor","haggada","wehl","lorberbaum","maaseh","nitzizos","burg","portion","kindness","rosally","saltsman","saints","sinners","spring","jay","imrei","pihem","goldsmith","old","gutman","identity","untold","ira","michaels","ajs","silverstein","unites","goldscheider","artwork","aitana","nebenzal","mansour","silverberg","bar","salomon","weinrib","authors","shiluach","hakan","inside","masterplan","carmell","serving","creator","getsel","ellinson","lhavin","ulhaskil","gevirtz","reality","check","brit","milah","minchas","fifth","commandment","meaning","father","mother","samet","anvil","constant","markowitz","berkowitz","birkat","kohanim","journal","scholarships","sosevsky","lau","everymans","honoring","revering","parents","biberfeld","kuntress","ahavat","purpose","rotenberg","nevuchim","horeb","dayan","grunfeld","robinson","fer","owner","provided","walter","forward","tenenbaum","art","kirzner","ask","nissan","mindel","kehot","publication","wegbreit","psychotherapy","jeffrey","yearos","dvash","yonasan","eybeschutz","praise","zeh","hashulchan","grace","meals","shemoneh","esrei","beauty","adon","olam","outpouring","research","viduy","zichron","tashlich","deeper","look","thirteen","rachamim","illuminating","zucker","prayerfully","yours","teffilah","praying","heshy","kleinman","gates","twerksy","infinite","it","origins","assaf","protection","hallel","bamberger","pride","priceless","treasure","tips","kurland","sizw","revive","trans","bri","aneni","iskowitz","no","atheist","foxhole","restore","teplik","yore","dayah","tefillot","chaye","moharan","biographer","hamiddot","medrasha","raba","five","megillos","traditional","vayikrah","without","chanting","jacobson","eternal","sonnenschein","general","aderet","hai","baghdad","elbaz","teaching","abir","yakov","gutnick","haftaros","texts","lubavitcher","commentators","sources","kedushat","berditchev","graucher","pituchei","sparks","anthologizer","mesoras","speeches","temple","berman","colourful","ceremonies","third","steinberg","daas","eidensohn","harkorbanos","literacy","revised","telushkin","beit","holy","mount","koren","garments","lost","leiman","daat","mikra","atlas","elitzur","keel","nineteen","karin","paritzky","tabernacle","feigenbaum","loshon","hakodesh","mastering","verbs","marcuson","basics","breakthrough","zobin","concepts","grow","aliyah","lopiansky","reading","henry","abramson","etymological","dictionary","matityahu","clark","hamafteach","retter","ein","chaviv","timelines","charts","maps","yedias","hatorah","retaining","schoonmaker","journeys","immanuel","bernstein","zevi","chajes","aggados","eidels","longer","shorter","kerem","hamekorot","bookin","krupnick","tools","kiruv","files","newly","observant","zecharya","benyosef","who","chaya","malka","tscholkowsky","also","listing","miriam","song","smadar","gesher","tucazinsky","naomi","elbinger","searching","comfort","foundations","stark","iobserve","shatz","muskat","pain","is","suffering","choice","resnick","ethical","imperative","contending","catastrophe","september","broyde","breaking","silence","mandel","taste","baron","sorah","pure","modesty","young","aviner","enlighten","eyes","gukovitzki","illness","crisis","schur","gye","handbook","guard","organizational","longing","baifus","good","bad","ezriel","tauber","divrey","addes","vayimaen","bioethical","dilemmas","bleich","reason","logic","sackton","dynamics","dispute","lampel","ishamelite","exile","reclaimed","phillips","rhythms","cycles","baxter","transmission","sheb","peh","zimmerman","behind","sassen","eagles","wings","brand","arem","nesanel","above","else","unfolding","er","hagolah","loew","adlerstein","halberstadt","oral","law","schimmel","explained","where","kramer","blueprint","creation","do","need","learn","rosenblatt","informed","gottlieb","alphabet","versus","gods","klein","second","hashgachah","pratis","templates","wellsprings","within","atik","landscapes","spiritt","abba","naiman","sacred","soil","baila","vorhand","gematria","refigured","feder","darkness","gevura","emet","listen","messages","emerging","selections","non","jew","baum","mintz","beast","crouches","door","fohrman","got","lawrence","hajioff","angle","shafran","hartman","levene","remembered","zave","rudman","tzadok","lublin","pokeid","akarim","mysterious","taylor","giants","fallen","mystical","music","alone","adi","persian","empire","landy","uncovering","pharaoh","hool","evolution","lee","spetner","reasonable","doubt","waldman","hand","astor","yirmiyahu","designer","tuvia","pinczower","chazal","meiselman","excavating","yitzhak","meitlis","there","such","thing","coincidence","lev","foundation","aaronson","amazing","prophecy","sokolovsky","dna","kleiman","blocks","action","reader","union","ou","ncsy","wealth","tamari","consulting","wise","king","something","everyone","facing","current","challenges","prof","two","worlds","ammiel","reinman","clock","teach","diligently","presence","epstein","ph","scheinberg","aviva","rappaport","forever","student","cremation","burial","challenging","assumptions","pray","ball","james","gordon","nechemia","coopersmith","simmons","women","matters","sarah","tikvah","yeshivat","compulsions","fears","search","rubinstein","targum","folly","offer","refuse","prevent","intermarriage","kalman","packouz","riches","brain","stronger","memory","pessin","taught","image","eldad","hollow","inheritance","drazin","thinking","teenager","anatomy","intellect","exodus","jeremy","off","faranak","margolese","immortality","resurrection","age","universe","ii","buddhist","ends","faces","facets","will","worldmask","encounters","interspace","kindle","kelemen","rose","being","becoming","mermelstein","disciple","child","orlowek","shidducim","effective","turbulent","brezak","confidence","shneur","aisenstark","river","kettle","bird","inner","circle","shaya","ostrov","positive","ursula","raising","roses","thorns","partners","divorced","augenbaum","tranquility","career","slonimer","minutes","better","planting","wolbe","make","break","gans","made","shuchatowitz","spirituality","essential","zion","bokser","efraim","palvanov","maftechot","tomorrow","rachel","tova","ebner","section","hashkofic","shevo","achloma","elyashiv","introduced","ze","ev","chasidic","write","hearts","schneerson","shomer","emunim","ergas","avinoam","fraenkel","meditation","yetzirah","ancient","nothing","but","oratz","kotzker","ha","tzimtzum","oneness","technology","expositor","shulman","space","bahir","traditionally","attributed","nehuniah","hakanah","tree","reichman","silver","orot","notes","bezalel","fishman","leaves","whirlwind","nontraditional","schacter","lonely","halakhic","besdin","western","soloveichik","halpern","zuckier","confrontation","vision","worship","carmy","mind","haderashot","summarized","organized","published","scholarship","fields","halakhah","genack","magazine","editions","rabbinical","council","america","school","article","marry","explanations","explanation","pearls","erez","flames","kiss","terrifying","trap","pirates","warriors","transcendence","deenah","misk","forest","mevaser","biala","worenklein","mathieson","identical","avoth","melacha","yoni","gerstein","yonathan","gershtein","incredible","voyage","gadi","tikun","hamiddis","island","wheel","hands","hayomim","osor","yeshayohu","shoftim","melochim","hochberg","eicho","readers","solomon","bennett","freehof","commentator","prophet","today","steven","pruzansky","kings","malbim","taub","elman","warned","live","megilass","mirrors","holly","pavlov","join","golker","photographed","cover","turnabout","megilas","weinbach","crash","course","ken","spiro","miraculous","eisen","echos","glory","herald","traveling","enciclopedia","personalities","yishai","chasidah","fate","scheinbaum","years","schloss","dor","waxman","touches","rossoff","they","were","garfield","zakon","jerusulam","horovitz","chiam","eliach","aquilar","breuer","remebers","recounted","greenbaum","mykoff","betzalel","golden","dynasty","sfaed","uncle","netziv","dombey","erline","forgotten","bitton","chance","alan","goldson","shevatim","polter","rebbi","himelstein","haness","yoselman","rosheim","ppl","period","yavneh","pumbedisa","holder","ordinary","genius","louis","foreword","diaries","azulai","chida","diarist","cymerman","arizal","twersky","shivchei","haari","wengrov","era","kotler","dershowitz","kulefsky","called","him","mike","elyah","schlossberg","feivel","chatzkel","lieutenant","title","blaze","darkening","gloom","baumol","rendering","martin","sar","amos","boss","ruchoma","shain","dessler","ronnie","suri","expanded","hacham","yedidi","mercy","shoshana","yerushalaym","gedalia","guttentag","st","publishers","identified","tap","shoulder","shadow","lorincz","sourced","love","baba","sali","abuchatzeirah","alfasi","torgeman","leah","dolinger","prince","kingdom","hundred","tfutza","yehudit","penina","neiman","translators","malky","hashakdan","fish","brevda","anonymously","because","he","cared","listed","eytan","kobre","mosaica","tosher","mattisyahu","weissfish","aleppo","hayim","sabato","philip","simpson","shining","moment","murray","maslaton","mordche","scholars","laniado","likedoshim","baaretz","expander","another","bender","survivors","marsi","tabak","moments","hisiger","avnei","nezer","blazing","drop","ocean","freund","sacrifice","sadan","country","yearning","land","rappel","established","fetched","catalog","nutshell","while","slept","amir","bohbot","rise","dust","glatt","em","habanim","semeichah","yisachar","teichtal","dwell","thier","palace","tzvia","ehrlich","einei","adjusting","sights","halkin","elliot","case","question","state","perez","barnea","selavan","myths","facts","mitchell","bard","hertz","torat","hacohen","filber","eight","met","roy","anti","agenda","alex","ryvchin","roness","ovadiah","aqaydat","yitzchaq","arama","condensation","themes","singer","herschel","berkin","vali","wander","begin","survive","ascend","serve","descend","says","ve","emuna","mipeninei","noam","lizhensk","tal","zwecker","shem","mishmuel","bornstein","sochatchover","lion","cub","kuhr","gur","arye","job","chronicles","ez","nehemia","augmentation","twelve","stavsky","roberts","ezekiel","jeremiah","isaiah","project","judges","asar","eichah","rabinowitz","rabba","unresolved","drucker","gaons","aderes","schapiro","leviticus","treasurey","editorial","direction","week","overviews","vayeira","iii","aseres","hadibros","pahad","hanania","know","hashavua","fletcher","darosh","darash","avishai","discourses","preface","finn","dyckman","horkenus","hagadol","newman","deuteronomy","shabei","amittah","shel","bereishit","bemidbar","breishis","beginning","breshis","born","cohanim","into","fortunate","discourse","chanan","morrison","kohanchi","gale","smith","yoseif","sages","gifter","nussbaum","arranger","lever","shmuessen","barenbaum","outlooks","tavlin","hoffman","pleasant","horav","aloud","perceptions","minute","scheller","flow","fierstein","ideas","eighth","say","pacha","messiah","burst","insparation","berzansky","phem","delving","corner","everyday","leban","growth","illumination","talmudic","toras","imecha","kenneth","explorations","rosner","lesnick","kosher","eidlitz","kashrus","birkhoth","yahud","kitchen","brochos","rachos","kashruth","yacov","lipschutz","meoros","hadaf","hayomi","producer","cooking","sabbath","ehud","meat","milk","danzig","woman","taharat","arrangement","samsonowitz","zayis","askotzky","chanina","comprehensive","dairy","dira","refuah","yaged","forchheimer","review","maaser","kesafim","cyril","domb","wagschal","akihito","shirakawa","bishul","haircuts","hashavas","aveidah","habayis","lerner","shemittah","halachoth","educating","yichud","starrett","reuvain","mendlowitz","tevilath","kelim","date","line","taplin","tropper","herbert","dobrinsky","rite","gelbard","alef","gimmel","daled","shemirath","zeev","gonopolsky","holidays","ellis","adess","sheini","kehilchaso","fried","francis","sameach","east","summary","chullin","illuminated","lach","darke","abotenou","picillo","ohayon","bedikas","hamazon","vaye","plaut","hatzvi","teichman","mourning","halochos","marchant","halachically","speaking","lebovits","highlights","shaarei","hagabbai","schpektor","visiting","sick","kohen","yochanan","lombard","shaatnez","netivei","yagen","scholarly","led","forgiveness","resentment","keep","captive","principal","providing","hospitality","loving","fellow","klapholtz","never","developing","customized","plan","reach","potential","roiza","weinreich","side","giving","benefit","strategies","seize","captivating","nuggets","gps","navigation","fishoff","mesillas","application","mindfulness","traditions","founder","alcoholics","tells","members","recover","functions","bill","services","step","improve","abc","frank","wrong","human","battlefield","relationships","leave","footprints","discovering","right","relieve","stress","ease","celebrate","real","run","kavod","proper","use","esteem","honor","kestenbaum","anything","personal","experiences","suffered","loss","rebecca","bram","feldbaum","eminent","psychiatrist","judgment","improvement","thinkers","getting","re","down","mature","adult","malady","depression","related","conditions","now","encyclopedia","enemy","confronting","individuality","awareness","green","guarding","writing","key","focusing","keeps","stuck","actions","sets","free","others","bringing","best","success","little","things","count","big","smiling","ascent","attitudes","process","rodkin","dearer","than","meaningful","addictive","deception","gaining","intimate","involvement","knowledge","secret","robert","kremnizer","mishneh","ganzfried","decision","minhag","nishmat","frcp","medical","practice","chizkiyah","hemdah","mann","monthly","neustadt","complex","problems","marijuana","independently","individual","health","ishayek","heinemann","alternative","medicine","zt","knowledgeable","collaborators","body","seinfeld","grove","sherrow","exploring","ribbis","reisman","money","roles","unspecified","code","conduct","debate","notis","sanctity","radiance","mutzkeh","borer","candle","named","menucha","muktzeh","pets","preparing","food","virture","ehrman","integrity","commerce","issurei","hana","ah","kushner","marketplace","levine","matter","interest","mordekhai","kanner","software","ai","gluten","wachs","cases","spitz","shira","shirah","kisvei","maimon","dershos","haran","dersush","keilson","kuzari","defense","despised","aggeres","orchos","expositions","chapters","fathers","meiri","prikei","hameiri","derabbi","baraisa","illuminates","magriso","barocas","synopsis","basic","gerona","wincelberg","wide","ranging","irving","slecetions","basser","preplexed","harosh","mesilas","tcl","sharei","yeshaya","karelitz","tomer","devorah","compassion","attributes","cordovero","riachi","shaar","habitachon","chovos","halevavos","pekudah","halevanos","abridger","repentance","iggeres","hagra","observations","library","awaiting","fuller","duties","paquda","tevunos","knowing","maalos","brother","chovas","hatalmidim","obligations","klonimus","kalmish","shapira","honesty","fishel","nestlebaum","prepared","speech","rothschild","schedule","shmiros","rechilus","yosher","tounge","toby","word","torahs","interaction","halchos","salanter","blazer","quest","shmerias","hashalom","haas","iv","profound","advice","successful","succesful","ahavas","yesod","veshoresh","authoritative","heartfelt","she","arim","ziskind","horodna","kav","hayahsar","measure","kaidanover","annotator","perfecting","shmussen","growing","vital","principals","branfman","retailer","connecting","dwek","remove","anger","tubolsky","iluminating","patriarchs","matriarchs","goldberg","freifeld","dynamic","inspirational","benjie","brecher","parkoff","haavodah","achieiving","achieving","serenity","transformation","psychology","sampson","wallerstein","elan","perchik","test","shor","idea","ayon","sitbon","lech","lecha","toldos","vayeitzei","vayeishev","mikeitz","vayechi","bo","beshalach","yisro","mishpatim","pekudei","bechukosai","masei","vezos","haberachah","youth","tanna","devei","rabbah","perakim"],"he":["משנה","משניות","גמרא","גמרות","תלמוד","בבלי","ירושלמי","רש\"י","תוספות","תוספתא","רמב\"ם","רמב\"ן","רשב\"א","ריטב\"א","רא\"ש","רי\"ף","מהר\"ל","מהרי\"ל","מהרש\"א","מהרש\"ל","חומש","חומשים","פרשה","פרשיות","פרשת","הפטרה","הפטרות","נביאים","כתובים","תנ\"ך","תהלים","משלי","איוב","קהלת","שיר","השירים","איכה","אסתר","רות","דניאל","עזרא","נחמיה","דברי","הימים","מדרש","מדרשים","אגדה","אגדות","הגדה","זוהר","קבלה","חסידות","מחשבה","מוסר","השקפה","אמונה","ביטחון","הלכה","הלכות","דינים","פסקים","פוסקים","שו\"ת","שאלות","תשובות","שו\"ע","שולחן","ערוך","ברורה","חפץ","חיים","שמירת","הלשון","לשון","הרע","שבת","שבתות","מועדים","יום","טוב","פסח","סוכות","שבועות","חנוכה","פורים","ראש","השנה","כיפור","סליחות","תפילה","תפילות","סידור","מחזור","ברכה","ברכות","קידוש","הבדלה","בציעתא","דשמיא","תפילין","ציצית","מזוזה","מקוה","מקוואות","נדה","חלה","צדקה","חסד","תשובה","שמחה","סעודה","זמירות","רב","רבי","רבנים","תלמיד","תלמידים","בחור","בחורים","ישיבה","כולל","חברותא","שיעור","סדר","בית","דין","ספר","ספרים","ספרי","צדיק","צדיקים","גאולה","גלות","משיח","נשמה","נשמות","קדושה","טהרה","יראת","שמים","עבודת","גמילות","חסדים","הכנסת","אורחים","ביקור","חולים","ניחום","אבלים","אבלות","כיבוד","אב","ואם","שלום","חינוך","פרנסה","השגחה","בעל","גר","גיור","משפחה","שידוך","שידוכים","חתונה","אירוסין","לוויה","שבעה","שלושים","אזכרה","קדיש","המקדש","מקדש","קרבן","קרבנות","משכן","שכינה","תחיית","המתים","גלגול","ספירת","העומר","ל\"ג","בעומר","ט\"ו","בשבט","תשעה","באב","בין","המצרים","שלושת","השבועות","חול","המועד","ערב","מוצאי","שו","חידושי","שלמה","יוסף","מהר","משה","תורת","מנחת","יצחק","דוד","שערי","אליהו","ישראל","תורה","קובץ","רבנו","שיעורי","שמואל","אור","ארץ","דבר","השולחן","יהודה","יעקב","ברכת","צבי","אברהם","בנימין","הלוי","הליכות","יד","מהרי","בהלכה","בן","הרב","חזון","חלקת","מרדכי","נחלת","אוצר","באר","דרכי","הגרי","הקודש","משנת","ציון","שלמי","אבני","אהרון","אמרי","אמת","ברוך","דעת","הברכה","הגר","החיים","השבת","טהרת","ילקוט","מסכת","מצוות","עטרת","עין","קודש","של","אלחנן","גאון","דיני","דרך","הבית","המלך","הר","הרמב","השדה","יסודי","כהלכתה","מהרש","מעדני","משפטי","נדרים","סופר","סופרים","על","עם","פירוש","פני","פסקי","פרי","קונטרס","שיח","אבן","אדם","אורחות","איגר","איש","אפריים","אריה","בני","בניין","ברית","ההלכה","הערות","הרי","הרשב","השני","התורה","התלמוד","זכרון","חוט","חי","חיי","יהושע","יושר","לרבנו","מטה","מי","משיב","משפט","נתיבות","קול","קיצור","ראובן","רימון","שיעורים","שער","תפארת","אבות","אינצקלופדיה","איסור","איתן","אסיפת","אפרים","אש","אשר","בדי","הארץ","המועדים","המנהגים","המצוות","הערוך","הראב","הריב","וביאורים","והיתר","והלכותיה","זלמן","זרע","חדש","חתם","כהלכתו","כל","כלים","כנסת","כרם","כתב","לא","לב","לוי","לחם","ליעקב","לך","לנוכרי","לציון","מועד","מחנה","מים","מינץ","מנחם","מעשה","מצווה","מקור","מרן","משאת","סתם","עובדיה","עוז","עולם","פירושי","פתח","קצות","רבינו","רי","ריבית","שבט","שמעתתא","שערים","שרידי","תבנית","תלמודית","אגרות","אהבה","אהרן","אוהל","אייזיק","אליעזר","ארבעת","ארי","בו","ביאורי","ביאורים","ביהודה","בינה","ביצחק","בירב","בישראל","בנין","בשבת","גאונים","גבורת","גדול","גיבורים","גידולי","גינת","גנזי","הבחירה","הביאורים","הגאון","הגאונים","הגט","ההוד","החושן","החטאת","החינוך","הים","הישר","המבואר","המינים","המנחה","הצלה","הקורבנות","הרא","הראי","הראשונים","הרועים","הריטב","השחר","השם","השמיטה","התפילה","והדר","והנהגות","וזאת","ויזרע","ופרח","ותשובות","זכר","זקנים","זרוע","חולין","חוסן","חידושים","חכמים","חלאווה","חמד","חמדת","חקרי","טל","יאיר","יהודא","יהונתן","יומא","יונה","יחזקאל","ים","ימי","יסודות","יעבץ","ישועות","ישפה","כהלחתה","כהן","כסף","כספים","כפתור","כשרות","כתר","לבוש","לבית","למשפט","לראב","לרבי","לרמב","לרשבא","לתורה","מאור","מאיר","מאמר","מהריט","מחזה","מיכאל","מלבושי","מלחמה","מסורת","מעשר","מקומות","מקרא","מראה","מראות","מרגליות","מרוטנבורג","משכנות","נבחר","נודע","נועם","נטע","נימוקי","נפש","נר","נשמת","עזרי","עליות","עמק","עקיבא","פז","פנים","פעלים","פענח","פתחי","צדק","צפנת","צרור","קהילות","קוק","קטן","קרית","ראשון","רבה","רמ","רשי","שאגת","שבות","שביעית","שדה","שיבת","שלמת","שמח","שמעון","שני","תהילה","תמיד","תרומת","תריג","אבא","אבודרהם","אבי","אבינר","אבירים","אבנים","אבקת","אברכם","אגוז","אגרה","אדני","אדר","אהבת","אהובה","אהלה","אהלות","אהלך","אוהלי","אוירבך","אומנייך","אומץ","אומר","אורבאך","אורה","אורח","אורי","אורים","אז","אחאי","אחיעזר","אחישנה","אחרונה","איה","איזהו","אייל","אילת","אימצת","אירופה","אישי","אלגאזי","אלוקים","אליה","אליי","אליקים","אלם","אלשקר","אמונת","אמירה","אנגליה","אנציקלופדיה","אפיקי","אקטואליות","אריאל","אשי","אשמרה","אתוון","באורח","באמיתך","בארץ","בגרמה","בדיקת","בהירה","בהם","בוטון","בחג","בחיים","ביאור","ביהוסף","ביכורים","בירורי","בישול","בכורים","בכל","בכרך","בלזם","במסילה","במסכת","במערבה","בניהו","בנים","בעיות","בעיטה","בעיתו","בעלי","בעקבות","בציבור","בצל","בר","ברונא","בריווג","ברייתא","ברכי","בשובי","בשולי","בשושנים","בת","בתורה","בתפארתה","בתפארתו","בתפילה","בתרא","גאלנטי","גבורות","גבריאל","גדולה","גדולות","גדעון","גיבורי","גירוני","גליוני","גליס","גן","גנוזות","גרים","גרשום","גשר","דאורייתא","דברות","דברים","דברך","דבש","דגל","דובב","דובר","דולה","דורא","די","דילמות","דירשו","דמלאכת","דמשה","דמשק","דן","דקרא","דרב","דרבי","דרבנו","דרוק","דרוש","דרכה","דשבתי","דת","האגדה","האגודה","האגור","האוהל","האורה","האורח","האזל","האזרחי","האלף","האמרכל","האפוד","הארוך","האריזל","האשכול","הבן","הברורה","הברית","הבתים","הגדול","הגוף","הגיליון","הגנוז","הגעלת","הגרח","הגרנ","הגרש","הגרשוני","הדביר","הדינים","הדר","הדשן","הוא","הוגה","הוד","הוכח","הזבח","הזמנים","הזקן","החברה","החגים","החדשות","החדשים","החוכמה","החיד","החליצה","הטבעים","הטהור","היולדת","היום","היין","הילולים","הימני","היראים","הירושלמי","הירחי","הישיבה","הישראלי","הכבד","הכהן","הכהנים","הכלים","הכרי","הכריתות","הכרם","הכשרות","הלילה","הלכתית","הלל","הלקט","המאור","המאכלים","המבחן","המבי","המדרשים","המוקצה","המור","המושל","המזוזה","המזון","המזרח","המחנות","המידות","המכריע","המכתם","המלוכה","המנהיג","המעשר","המצויים","המקוה","המקוואות","המקח","המקנה","המרדכי","המשכן","המשנה","המשפט","המשפתים","הנהנין","הנחת","הניעור","הנפש","הנצי","הסוכה","הסומא","הסופר","הספיקות","הספרים","העולה","העולם","העזר","העיטור","העיקרים","העתיד","הפלאה","הפלאות","הפרדס","הפרנס","הצאן","הצבא","הצבי","הצדקה","הקדוש","הקדיש","הקדשים","הקהתי","הקטן","הקידושין","הקנאות","הקניינים","הראבי","הראנ","הרד","הרדב","הרוקח","הרמ","הרמבם","הרנב","הרצוג","הררי","הש","השבים","השגות","השיטות","השיעורים","השלם","השמיים","השס","השרון","השתנות","התאריך","התרומה","התרומות","התשב","ואני","ובחרת","ובמחשבה","ודורשין","והגר","והגרי","וההדר","והודעה","והזמנים","מצוירות","קהתי","רייזמן","חנוך","מנוחות","שמחות","עבדים","כותים","נתן","נחל","טעמא","וזוטא","מסיני","סמג","שמן","לרס","שאילתות","סולת","חשבונות","יקרא","מפרשי","תם","רמה","מיגש","ותלמידו","ישנים","פרץ","למסכת","משנץ","רשבם","פרק","עירובי","פסחים","רשב","חכמי","תוך","משולשת","שאנץ","מלוניל","שיבולי","תניא","רבתי","סת","שאמר","שיטות","קמאי","ראשונים","והממכר","פסוקות","ריא","חננאל","מנרבונה","קרקש","מאירי","ירוחם","שיטה","מקובצת","שרירא","ויטרי","מנהגים","ורמיישא","ומנהגי","רקנטי","קלויזנר","מנהגות","ורמייזא","ומנהגים","מדורא","יבין","שמועה","לרבינו","טירנה","מגאש","ניסים","לקט","ופסקי","תשב","עמרם","מן","נטרונאי","שר","ליקוטי","שמונים","רימות","שמועת","שפתי","יששכר","מזבח","שקל","מלך","ותורה","מרכבת","מרים","שפת","תקפו","ווסרמן","ציונים","טורי","מפראג","מימיני","מרחשת","פשט","ועיון","סלובייצ","יק","קנאות","מחול","שאול","ידות","ישי","מלואי","שולי","למערכת","לחידושי","סוגיות","פוברסקי","יונת","סוכת","רוזובסקי","נחום","ותומים","מילואים","שב","צל","וחידוש","וחותם","טיב","והערות","נתיב","ניצוצי","עצמות","שבע","יעב","מגיני","קרן","לנר","זרעים","זיכרון","להביא","ועושה","תנובת","פריו","לשמואל","זיו","ירושלים","ועיונים","עצי","עמרי","תוצאות","מהרשה","שלטי","כמו","לוויים","ראשית","מבריסק","תלת","חבר","ליונה","מטלז","שמועות","שמות","שפר","מדרך","קדם","רואי","נתיבי","שפירא","נטיעות","ועלהו","יבול","לנתיבתי","ומועד","והלכה","שם","פירושים","ישועת","ראשי","תכלת","עיון","צופים","מהרל","יהוידע","לגר","רוח","לייב","צמח","רזא","ישא","מקומן","וחקירות","מפרשים","נדירים","ומראה","פותח","שיחת","רשימות","פרח","לזכר","מרי","ישמח","ימצא","שושנים","תיתן","חייתו","רפאל","שירת","קדומים","משובב","ויואל","סנהדרי","קטנה","עינים","מלא","מלאכי","נדברו","עשה","לשמה","שרגא","רבני","עדות","חשב","כוכב","מיעקב","מלכיאל","לאיש","שבא","רחש","לבב","מישרים","ליהודה","מאזניים","עוזיאל","עמוד","וחידושי","שטייף","שואל","ומשיב","מחבת","קצבי","שאילת","חוות","שיק","שטארן","ירושלימסקי","מהרלב","מזרחי","יואב","ורדים","חכם","מאהבה","מרוגוצ","וב","נזר","זקן","חבצלת","וכרם","ענגיל","יביע","שמע","מאירות","יעלה","ספקטור","מוולאזין","שדי","יחוה","שות","עונג","יו","ציץ","עזריה","מפאנו","ומשקה","מכסף","מוצל","מאש","רוכל","קטנות","יחזקל","זיסקינד","שוהם","מהרשד","שארית","פדוואה","שושן","מהרח","עמוקים","ריבות","מעיל","למהר","כא","מב","מג","ישיבת","עיר","והמקדש","קשרי","והמדינה","לירושלים","וחי","תקנת","שואלים","עמודי","עטר","פיתים","נעם","חוכמת","לדוד","חגיגה","ציבור","נהר","כרתי","ופלתי","מגדל","עולת","חמישה","נפתחים","מליסא","תבואות","שור","מגן","תוספת","שביתת","מור","וקציעה","טור","קו","לחקר","פתיחה","כוללת","לפרי","מגדים","שי","מחזיק","פרדס","רימונים","תיקוני","מעיין","שונה","שאלת","ומנהגיו","יקרה","פאר","כף","מקווה","טעמי","ומקורי","נוהג","קצון","מנהג","מידות","ושיעורי","מנהגי","נטעי","חג","וזמנים","לשבועות","מקראי","וחודש","מגילת","מבקשי","למהדרין","שחל","להיות","קדושת","לוח","עירובין","עקבי","לאור","חימום","מאמרים","מלכים","רפואת","מנוחת","משולש","לווית","חן","כלביא","והליכות","ניקיות","וכבוד","שגיאות","מיבין","פניני","ממקורה","צבא","ליבון","שומע","כעונה","שנמצאה","טעות","נסיעת","כפיים","ותכלת","כה","תברכו","זאת","נפתלי","ויעמוד","פנחס","מזהב","ומפז","עיקרי","חוכמה","יבנה","עזרת","כהנים","והכלים","רפואיות","שעה","פתחים","ורפואה","והנפש","רפואית","משתה","ושמחה","שבח","מקבציאל","עבותות","מפרי","ומצוותיה","חמדה","עטור","והתרומה","ועסקה","ומשפט","חמדתנו","לחי","רועי","עוד","מעבר","יבוק","סדורה","חוק","וזמן","נידה","סוגה","ידיד","מורה","מבנה","והכשרן","זבחי","וחלב","כור","זר","כהלכה","תולעים","טבילת","מערכת","מלח","שכל","פדיון","חנני","כבוד","מכבדי","כהלכתן","מאסף","לכל","חובת","מזוזות","ועתה","כתבו","קוראי","שמו","שובה","ישע","לפני","עיוור","תוכיח","עץ","יקם","שערה","לדממה","נפשך","והלכותיו","שליח","תשלח","תחונם","תקיפו","להשם","שיש","להם"]};
+(function(){
+  const kbd = document.getElementById('kbd');
+  if (!kbd || !window.KioskSwipe) return;
+  const isField = el => el && el.matches && el.matches('input[inputmode="none"],textarea[inputmode="none"]');
+  const target = () => isField(document.activeElement) ? document.activeElement : document.getElementById('query');
+  const put = (t, txt) => { if (!t) return; const s = t.selectionStart ?? t.value.length, e = t.selectionEnd ?? s;
+    t.value = t.value.slice(0, s) + txt + t.value.slice(e); t.selectionStart = t.selectionEnd = s + txt.length;
+    t.dispatchEvent(new Event('input', { bubbles: true })); };
+  const del = t => { if (!t) return; const s = t.selectionStart ?? t.value.length;
+    if (s > 0) { t.value = t.value.slice(0, s - 1) + t.value.slice(s); t.selectionStart = t.selectionEnd = s - 1; t.dispatchEvent(new Event('input', { bubbles: true })); } };
+  const SW = KioskSwipe.attach({
+    kbd,
+    getTarget: target,
+    getLang: () => kbd.dataset.keyboardLanguage || 'en',
+    insert: txt => put(target(), txt),
+    backspace: () => del(target()),
+    words: window.KIOSK_WORDS,
+    trailColour: '#2793d3'
+  });
+  kbd.addEventListener('pointerdown', e => {
+    const el = e.target.closest && e.target.closest('.key.erase');
+    if (!el) return;
+    if (SW.backspaceFor(target()) === 'word') { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  window.__SW = SW;
+})();
+</script>
+</body></html>
 
 
