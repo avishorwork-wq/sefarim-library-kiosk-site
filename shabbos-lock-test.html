@@ -11,6 +11,8 @@
     'var R=Date;',
     'function F(){ return arguments.length ? new R(...arguments) : new R(P); }',
     'F.now=function(){return P};F.parse=R.parse;F.UTC=R.UTC;F.prototype=R.prototype;window.Date=F;',
+'window.__lockProbe={n:0,last:""};',
+    'try{["pointerdown","pointerup","touchstart","touchend","click","dblclick","keydown","keyup","wheel","contextmenu","submit"].forEach(function(t){window.addEventListener(t,function(e){var el=document.getElementById("shabbos-lock");if(!el||el.hidden)return;window.__lockProbe.n++;window.__lockProbe.last=t;document.documentElement.setAttribute("data-lock-swallowed",String(window.__lockProbe.n));document.documentElement.setAttribute("data-lock-last",t);},{capture:true,passive:true})})}catch(e){}',
     'try{Object.defineProperty(Navigator.prototype,"onLine",{configurable:true,get:function(){return false}})}catch(e){}',
     'var rf=window.fetch?window.fetch.bind(window):null;',
     'window.fetch=function(u,o){var s=String((u&&u.url)||u);if(s.indexOf("config.js?clock=")>=0){return Promise.reject(new Error("offline in test copy"))}return rf?rf(u,o):Promise.reject(new Error("no fetch"))};',
