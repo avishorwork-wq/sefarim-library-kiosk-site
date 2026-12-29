@@ -2382,8 +2382,11 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
           }
         }
         if (out.length < 3) return out;
+        /* Window widened on Avi's word ("loops rnt perfectly smooth"): 18 passes on
+           the 5 px grid is a smooth ~18-20 px radius, which rounds a tight loop
+           instead of showing the sample corners. */
         let cur = out;
-        for (let pass = 0; pass < 6; pass++) {
+        for (let pass = 0; pass < 18; pass++) {
           const src = cur;
           cur = src.map(p => ({ x: p.x, y: p.y }));
           for (let i = 1; i < cur.length - 1; i++) {
@@ -2393,7 +2396,13 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         }
         const tip = pts[pts.length - 1];
         cur[cur.length - 1] = { x: tip.x, y: tip.y };
-        if (cur.length > 2) {
+        if (cur.length > 3) {
+          /* the wider window lags more, so ease the last few points onto the finger
+             instead of snapping only one: no kink at the tip, no visible lag */
+          const p1 = cur[cur.length - 2], p2 = cur[cur.length - 3];
+          cur[cur.length - 2] = { x: p1.x * 0.30 + tip.x * 0.70, y: p1.y * 0.30 + tip.y * 0.70 };
+          cur[cur.length - 3] = { x: p2.x * 0.55 + tip.x * 0.45, y: p2.y * 0.55 + tip.y * 0.45 };
+        } else if (cur.length > 2) {
           const p1 = cur[cur.length - 2];
           cur[cur.length - 2] = { x: p1.x * 0.45 + tip.x * 0.55, y: p1.y * 0.45 + tip.y * 0.55 };
         }
