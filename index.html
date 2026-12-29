@@ -2361,15 +2361,31 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         if (down) ticker = requestAnimationFrame(trailTick);
       }
 
-      /* Strong smoothing of the raw finger points before the ribbon is built:
-         two passes of a 1-2-1 filter over the interior points (touch noise out,
-         shape kept), and the tip is pinned to the real finger position so the
-         ribbon never lags behind it. */
-      function smoothPath(pts) {
-        if (!pts || pts.length < 3) return pts;
-        let cur = pts.map(p => ({ x: p.x, y: p.y }));
-        for (let pass = 0; pass < 2; pass++) {
-          const src = cur.map(p => ({ x: p.x, y: p.y }));
+      /* Real tablets deliver touch samples at a low, uneven rate: 20-40 a second,
+         gaps of 40-100 ms, a few px of jitter. Smoothing sample-to-sample leaves
+         straight chords between them, which is what showed up as corners on a
+         real finger. So the raw points are first resampled onto a fixed 5 px grid
+         (linear between samples), and only then smoothed, so the smoothing window
+         is a fixed distance in pixels no matter how fast the finger moved. */
+      function resampleAndSmooth(pts) {
+        if (!pts || pts.length < 2) return pts;
+        const STEP = 5;                                  // px between stored points
+        const out = [{ x: pts[0].x, y: pts[0].y }];
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1], b = pts[i];
+          const d = Math.hypot(b.x - a.x, b.y - a.y);
+          if (d < 1e-6) continue;
+          const n = Math.max(1, Math.round(d / STEP));
+          for (let k = 1; k <= n; k++) {
+            const u = k / n;
+            out.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u });
+          }
+        }
+        if (out.length < 3) return out;
+        let cur = out;
+        for (let pass = 0; pass < 6; pass++) {
+          const src = cur;
+          cur = src.map(p => ({ x: p.x, y: p.y }));
           for (let i = 1; i < cur.length - 1; i++) {
             cur[i].x = 0.25 * src[i - 1].x + 0.5 * src[i].x + 0.25 * src[i + 1].x;
             cur[i].y = 0.25 * src[i - 1].y + 0.5 * src[i].y + 0.25 * src[i + 1].y;
@@ -2377,6 +2393,10 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         }
         const tip = pts[pts.length - 1];
         cur[cur.length - 1] = { x: tip.x, y: tip.y };
+        if (cur.length > 2) {
+          const p1 = cur[cur.length - 2];
+          cur[cur.length - 2] = { x: p1.x * 0.45 + tip.x * 0.55, y: p1.y * 0.45 + tip.y * 0.55 };
+        }
         return cur;
       }
       function trailDraw(path, colour) {
@@ -2395,16 +2415,29 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
 
         /* 2. paint the newest piece at full strength */
         if (!path || path.length < 2) return;
-        if (path.length <= drawnCount) return;                 // nothing new this frame
-        const sp = smoothPath(path);
-        const from = drawnTo || sp[Math.max(0, drawnCount - 1)];
-        const seg = [from];
-        for (let i = Math.max(0, drawnCount); i < sp.length; i++) {
+        const sp = resampleAndSmooth(path);
+        if (!sp || sp.length < 2) return;
+        /* Repaint the newest ~28 px of the ribbon every frame. The stroke colour is
+           solid, so repainting is idempotent, and it means the geometry at the finger
+           is always rebuilt from the latest samples: no leftover chord from an
+           earlier frame. */
+        /* Paint only what is new since the last frame, starting exactly where the
+           previous stroke ended, so nothing bright is laid over an already faded
+           part of the ribbon (that showed up as beading at low sample rates). */
+        let i0 = 0;
+        if (drawnTo) {
+          let best = Infinity;
+          for (let i = 0; i < sp.length; i++) {
+            const d = Math.hypot(sp[i].x - drawnTo.x, sp[i].y - drawnTo.y);
+            if (d < best) { best = d; i0 = i; }
+          }
+        }
+        const seg = [drawnTo || sp[0]];
+        for (let i = i0; i < sp.length; i++) {
           const q = sp[i];
           const last = seg[seg.length - 1];
-          if (Math.hypot(q.x - last.x, q.y - last.y) > 0.8) seg.push(q);
+          if (Math.hypot(q.x - last.x, q.y - last.y) > 2) seg.push(q);
         }
-        drawnCount = path.length;
         if (seg.length < 2) return;
 
         trailCtx.strokeStyle = col;
