@@ -1,7 +1,8 @@
 {
   "schema": 1,
   "kind": "force-reload",
-  "id": "1798584182-1",
-  "issuedAt": "2026-12-29T22:43:02.000Z",
-  "expiresAt": "2026-12-29T23:13:02.000Z"
+  "id": "1798584572579-1",
+  "issuedAt": "2026-12-29T22:49:32Z",
+  "expiresAt": "2026-12-29T23:19:32Z",
+  "reason": "Revert swipe trail to the 80e6dc3 build (18px window made loops worse)"
 }
