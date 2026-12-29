@@ -2403,19 +2403,15 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         }
         return cur;
       }
-      /* FULL PER-FRAME REDRAW, alpha by AGE of each piece of the ribbon.
-         Nothing is erased piecemeal any more: every frame the trail's own box is cleared
-         and the whole alive ribbon is drawn again with each slice at the alpha its age
-         earns. Where the path crosses itself the newest pass simply paints at its own
-         age, so the old eraser flash at a crossing cannot happen at all.
-
-         Getting there without seams is the fiddly part. Stroking slice after slice at
-         different alpha leaves a pale wedge where two butt ends at different angles fail
-         to meet, or a bright chevron when the slices overlap by a whole segment. So each
-         ribbon is split by CLIP REGIONS: each band clips to its own arc range, its
-         boundary a straight line through a point both neighbours share, so the bands
-         partition the ribbon exactly - no gap, no double paint - while the stroke inside
-         each clip is continuous, so there is no wedge to see. */
+      /* FULL PER-FRAME REDRAW AS ONE FILLED RIBBON.
+         Avi's verdict on the banded version: the back of the trail read as a bunch of
+         little separate items with a hard edge, not one solid thing. Any scheme that
+         lays the fade down as slices along the length leaves a seam where two slices
+         meet, so the fade is carried by the WIDTH of the ribbon instead: one filled
+         polygon, full width at the finger, tapering smoothly to nothing at the tail as
+         each point's age runs out. One fill has no internal edges at all, so there is
+         nothing left to see as pieces, and a fill of a path that crosses itself covers
+         the crossing once, which is also why the crossing no longer flashes. */
       function trailDraw(path, colour) {
         if (!trailCtx) return;
         const keyW = keyWidthGuess();
@@ -2433,88 +2429,51 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         if (!sp || sp.length < 2) return;
 
         const now = (window.__TRAILNOW != null ? window.__TRAILNOW : performance.now());
-        const alphaAt = (t) => {
+        const ageAt = (t) => {
           const age = (now - (t == null || !t ? now : t)) / LIFE;
-          if (age <= 0) return 1;
-          if (age >= 1) return 0;
-          const f = 1 - age;
-          return f * f * (3 - 2 * f);          // smooth at both ends, no visible cut-off
+          if (age <= 0) return 0;
+          if (age >= 1) return 1;
+          return age;
         };
         let s0 = 0;
-        while (s0 < sp.length - 1 && alphaAt(sp[s0].t) <= 0.02) s0++;
+        while (s0 < sp.length - 1 && ageAt(sp[s0].t) >= 0.90) s0++;
         const pts = sp.slice(s0);
         const n = pts.length;
         if (n < 2) return;
-        const alphas = pts.map(q => alphaAt(q.t));
-        const BANDS = 32;                       // alpha step 0.031: below what an eye finds
-        const R = width / 2 + 6;                // clip swath: wider than the ribbon
-        const ctx = trailCtx;
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = width;
-        /* normals, smoothed: at a hard reversal the raw normal flips 180 degrees between
-           two points, the clip swath then folds through itself and its fill leaves a white
-           notch. Averaging the normals a few times turns the flip into a short turn. */
+        const age = pts.map(q => ageAt(q.t));
+        /* width: full at the finger, tapering to a point as the age runs out */
+        const half = age.map(a => (width / 2) * Math.pow(1 - a, 1.5));
         const nor = new Array(n);
         for (let i = 0; i < n; i++) {
           const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
           const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
           nor[i] = { x: -dy / L, y: dx / L };
         }
-        for (let pass = 0; pass < 4; pass++) {
-          const src = nor.map(q => ({ x: q.x, y: q.y }));
-          for (let i = 1; i < n - 1; i++) {
-            nor[i].x = 0.25 * src[i - 1].x + 0.5 * src[i].x + 0.25 * src[i + 1].x;
-            nor[i].y = 0.25 * src[i - 1].y + 0.5 * src[i].y + 0.25 * src[i + 1].y;
-            const L = Math.hypot(nor[i].x, nor[i].y) || 1;
-            nor[i].x /= L; nor[i].y /= L;
-          }
-        }
-        let drawn = 0, band = -1, start = 0;
-        const paint = (b, s, e) => {
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(pts[s].x + nor[s].x * R, pts[s].y + nor[s].y * R);
-          for (let i = s; i <= e; i++) ctx.lineTo(pts[i].x + nor[i].x * R, pts[i].y + nor[i].y * R);
-          for (let i = e; i >= s; i--) ctx.lineTo(pts[i].x - nor[i].x * R, pts[i].y - nor[i].y * R);
-          ctx.closePath();
-          ctx.clip();
-          ctx.strokeStyle = hexA(col, Math.min(1, (b + 0.5) / BANDS).toFixed(3));
-          ctx.lineCap = 'butt';
-          const a = Math.max(0, s - 1), z = Math.min(n - 1, e + 1);
-          ctx.beginPath();
-          ctx.moveTo(pts[a].x, pts[a].y);
-          for (let i = a + 1; i <= z; i++) ctx.lineTo(pts[i].x, pts[i].y);
-          ctx.stroke();
-          ctx.restore();
-          drawn++;
-        };
-        for (let i = 1; i < n; i++) {
-          const b = Math.max(0, Math.min(BANDS - 1, Math.floor(((alphas[i - 1] + alphas[i]) / 2) * BANDS)));
-          if (b !== band) {
-            if (band >= 0) paint(band, start, i - 1);
-            band = b; start = i - 1;
-          }
-        }
-        if (band >= 0) paint(band, start, n - 1);
-        if (!drawn) return;
-
-        /* round tip exactly on the finger, at the freshest alpha */
-        const tipP = pts[n - 1];
-        ctx.fillStyle = hexA(col, Math.max(0.02, alphas[n - 1]).toFixed(3));
+        const ctx = trailCtx;
+        ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.arc(tipP.x, tipP.y, width / 2, 0, 6.2832);
+        ctx.moveTo(pts[0].x + nor[0].x * half[0], pts[0].y + nor[0].y * half[0]);
+        for (let i = 1; i < n; i++) ctx.lineTo(pts[i].x + nor[i].x * half[i], pts[i].y + nor[i].y * half[i]);
+        for (let i = n - 1; i >= 0; i--) ctx.lineTo(pts[i].x - nor[i].x * half[i], pts[i].y - nor[i].y * half[i]);
+        ctx.closePath();
+        ctx.fill();
+        /* round tip exactly on the finger: a second opaque fill, not a subpath of the
+           first, because a subpath wound the other way would punch a hole in the ribbon */
+        const tipP = pts[n - 1], tipH = half[n - 1];
+        ctx.beginPath();
+        ctx.arc(tipP.x, tipP.y, tipH, 0, 6.2832);
         ctx.fill();
 
         let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
-        const h = width / 2 + 4;
         for (let i = 0; i < n; i++) {
+          const h = half[i] + 4;
           if (pts[i].x - h < bx0) bx0 = pts[i].x - h;
           if (pts[i].y - h < by0) by0 = pts[i].y - h;
           if (pts[i].x + h > bx1) bx1 = pts[i].x + h;
           if (pts[i].y + h > by1) by1 = pts[i].y + h;
         }
         trailBox = [bx0, by0, bx1, by1];
-        if (window.__TRAILDBG) window.__TRAILDBG = { n: n, drawn: drawn, t0: pts[0].t, tN: tipP.t, now: now };
+        if (window.__TRAILDBG) window.__TRAILDBG = { n: n, drawn: 1, t0: pts[0].t, tN: tipP.t, now: now };
       }
       function hexA(col, a) {
         let r = 39, g = 147, b = 211;
