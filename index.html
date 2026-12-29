@@ -2344,7 +2344,7 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
          A loop or a back-and-forth therefore fades the same way a straight line does,
          which a screen-space gradient cannot do. */
       let trailBox = null, drawnTo = null, drawnCount = 0, ticker = 0;
-      const FADE = 0.030;                    // per frame: about half a second of tail, like a phone keyboard
+      const FADE = 0.060;                    // per frame: about a quarter second of tail (Avi: taper quicker)
 
       function trailBoxAdd(x0, y0, x1, y1) {
         if (!trailBox) { trailBox = [x0, y0, x1, y1]; return; }
@@ -2361,10 +2361,28 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         if (down) ticker = requestAnimationFrame(trailTick);
       }
 
+      /* Strong smoothing of the raw finger points before the ribbon is built:
+         two passes of a 1-2-1 filter over the interior points (touch noise out,
+         shape kept), and the tip is pinned to the real finger position so the
+         ribbon never lags behind it. */
+      function smoothPath(pts) {
+        if (!pts || pts.length < 3) return pts;
+        let cur = pts.map(p => ({ x: p.x, y: p.y }));
+        for (let pass = 0; pass < 2; pass++) {
+          const src = cur.map(p => ({ x: p.x, y: p.y }));
+          for (let i = 1; i < cur.length - 1; i++) {
+            cur[i].x = 0.25 * src[i - 1].x + 0.5 * src[i].x + 0.25 * src[i + 1].x;
+            cur[i].y = 0.25 * src[i - 1].y + 0.5 * src[i].y + 0.25 * src[i + 1].y;
+          }
+        }
+        const tip = pts[pts.length - 1];
+        cur[cur.length - 1] = { x: tip.x, y: tip.y };
+        return cur;
+      }
       function trailDraw(path, colour) {
         if (!trailCtx) return;
         const keyW = keyWidthGuess();
-        const width = keyW * 0.30;             // Samsung's ribbon is 30-35px against 108px keys
+        const width = keyW * 0.20;             // thinner ribbon (Avi: trail thinner)
         const col = colour || '#2793d3';
 
         /* 1. fade what is already there, over the trail's own box only */
@@ -2378,10 +2396,11 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         /* 2. paint the newest piece at full strength */
         if (!path || path.length < 2) return;
         if (path.length <= drawnCount) return;                 // nothing new this frame
-        const from = drawnTo || path[Math.max(0, drawnCount - 1)];
+        const sp = smoothPath(path);
+        const from = drawnTo || sp[Math.max(0, drawnCount - 1)];
         const seg = [from];
-        for (let i = Math.max(0, drawnCount); i < path.length; i++) {
-          const q = path[i];
+        for (let i = Math.max(0, drawnCount); i < sp.length; i++) {
+          const q = sp[i];
           const last = seg[seg.length - 1];
           if (Math.hypot(q.x - last.x, q.y - last.y) > 0.8) seg.push(q);
         }
@@ -2398,11 +2417,16 @@ document.addEventListener('selectionchange',()=>{const a=document.activeElement;
         if (seg.length === 2) {
           trailCtx.lineTo(seg[1].x, seg[1].y);
         } else {
-          for (let i = 1; i < seg.length - 1; i++) {
-            const mx = (seg[i].x + seg[i + 1].x) / 2, my = (seg[i].y + seg[i + 1].y) / 2;
-            trailCtx.quadraticCurveTo(seg[i].x, seg[i].y, mx, my);
+          /* Catmull-Rom through every smoothed point: continuous curvature, no
+             corners between samples, and the last segment ends on the finger */
+          for (let i = 0; i < seg.length - 1; i++) {
+            const p0 = seg[Math.max(0, i - 1)], p1 = seg[i];
+            const p2 = seg[i + 1], p3 = seg[Math.min(seg.length - 1, i + 2)];
+            trailCtx.bezierCurveTo(
+              p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6,
+              p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6,
+              p2.x, p2.y);
           }
-          trailCtx.lineTo(seg[seg.length - 1].x, seg[seg.length - 1].y);
         }
         trailCtx.stroke();
         drawnTo = seg[seg.length - 1];
