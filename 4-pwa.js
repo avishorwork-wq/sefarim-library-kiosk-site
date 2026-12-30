@@ -38,3 +38,6 @@
  update();
  window.KioskQuantityDisplay={total};
 })();
+
+// Forgiving taps: a tap that slides a little still presses the control it started on.
+(()=>{const s=document.createElement("script");s.src="./55-tap-slop.js";s.defer=true;document.head.append(s)})();
