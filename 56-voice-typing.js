@@ -4,6 +4,9 @@
   'use strict';
 
   const REC = window.SpeechRecognition || window.webkitSpeechRecognition;
+  /* A launcher that adds a microphone later exposes LibraryVoice.listen(lang) and calls
+     KioskVoice.insert(text) with what it heard. The key then uses that instead. */
+  const BRIDGE = !!(window.LibraryVoice && typeof window.LibraryVoice.listen === 'function');
   const WORDS = window.KIOSK_WORDS || { en: [], he: [] };
 
   /* ---------- the kiosk's own words: phonetic keys ---------- */
@@ -144,14 +147,19 @@
 
   window.KioskVoice = window.KioskVoice || {};
   window.KioskVoice.fix = fix;
-  window.KioskVoice.available = !!REC;
+  window.KioskVoice.available = !!(REC || BRIDGE);
+  window.KioskVoice.bridge = BRIDGE;
   window.KioskVoice.start = () => startListening();
   window.KioskVoice.insert = text => {
     const field = currentField();
-    if (field) put(field, fix(text, currentLang()));
+    if (!field || !text) return;
+    put(field, fix(text, currentLang()));
+    if (field.id === 'query') submitSearch();
+    done();
   };
+  window.KioskVoice.done = () => done();
 
-  if (typeof document === 'undefined' || !REC) return;
+  if (typeof document === 'undefined' || (!REC && !BRIDGE)) return;
 
   /* ---------- the keyboard bar ---------- */
   let kbd = null, bar = null, mic = null, note = null;
@@ -223,6 +231,12 @@
     mic.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 
+  function done() {
+    listening = false;
+    setMic(false);
+    if (note) note.hidden = true;
+  }
+
   function stop() {
     listening = false;
     setMic(false);
@@ -231,8 +245,16 @@
 
   function startListening() {
     const copy = COPY[currentLang()];
-    if (!REC) { showNote(copy.unsupported); return; }
+    if (!REC && !BRIDGE) { showNote(copy.unsupported); return; }
     if (listening) { stop(); return; }
+    if (BRIDGE) {
+      lang = currentLang();
+      if (mic) mic.setAttribute('aria-label', COPY[lang].label);
+      listening = true; setMic(true); showNote(COPY[lang].listening);
+      try { window.LibraryVoice.listen(lang === 'he' ? 'he-IL' : 'en-US'); }
+      catch (e) { done(); showNote(COPY[lang].failed); }
+      return;
+    }
     const field = currentField();
     if (!field) { showNote(copy.failed); return; }
     target = field;
