@@ -133,7 +133,7 @@
       for (let len = 3; len >= 2 && !done; len--) {
         if (i + len > tokens.length) continue;
         const joined = tokens.slice(i, i + len).map(normWord).join('');
-        if (joined.length < 5) continue;
+        if (joined.length < (lang === 'he' ? 4 : 5)) continue;
         if (v.exact.has(joined)) { out.push(joined); i += len; done = true; }
       }
       if (done) continue;
