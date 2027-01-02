@@ -315,6 +315,8 @@
     bar = kbd.querySelector('.kbd-bar');
     if (!bar) return false;
     if (bar.querySelector('#kbd-mic')) return true;
+    /* Nothing to offer on this surface: leave the kiosk's keyboard exactly as it was. */
+    if (!REC && !BRIDGE) return true;
     mic = document.createElement('button');
     mic.type = 'button';
     mic.id = 'kbd-mic';
